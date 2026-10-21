@@ -261,10 +261,11 @@ python test_accuracy.py path/to/classroom_photo.jpg
 ## 🧑‍💻 Author & Owner
 
 **Suraj Jaiswal** (`srj7042`)  
+**Sujal Kumar** (`sujalkumar1029-gif`)
 GitHub: [@srj7042](https://github.com/srj7042)  
 Repository: [srj7042/YOLO_Attend](https://github.com/srj7042/YOLO_Attend)
 
 ---
 
 ## 📄 License
-This project is licensed under the **MIT License**.
+This project is licensed under the **MIT License**

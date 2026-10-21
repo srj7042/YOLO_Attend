@@ -14,6 +14,7 @@ class User(UserMixin, db.Model):
     email = db.Column(db.String(120), unique=True)
     department = db.Column(db.String(100))
     employee_id = db.Column(db.String(50), unique=True)
+    designation = db.Column(db.String(100), default='Faculty')
     avatar_initials = db.Column(db.String(4))
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     is_active_account = db.Column(db.Boolean, default=True)
@@ -24,7 +25,7 @@ class User(UserMixin, db.Model):
     custom_permissions = db.relationship('UserPermission', backref='user', lazy=True, cascade="all, delete-orphan")
 
     def set_password(self, password):
-        self.password_hash = generate_password_hash(password)
+        self.password_hash = generate_password_hash(password, method='pbkdf2:sha256')
 
     def check_password(self, password):
         return check_password_hash(self.password_hash, password)
@@ -32,6 +33,50 @@ class User(UserMixin, db.Model):
     def get_initials(self):
         parts = self.name.split()
         return ''.join(p[0].upper() for p in parts[:2])
+
+    @property
+    def display_designation(self):
+        if self.designation and self.designation.strip():
+            return self.designation.strip()
+        if self.role == 'hod':
+            return 'Head of Department'
+        elif self.role == 'director':
+            return 'Director'
+        elif self.role == 'admin':
+            return 'Administrator'
+        elif self.role == 'student':
+            return 'Student'
+        return 'Assistant Professor'
+
+    @property
+    def workload_summary(self):
+        """Derives workload statistics strictly from persisted assignments and attendance."""
+        active_cta = [a for a in getattr(self, 'class_teacher_assignments', []) if a.is_active]
+        active_sta = [a for a in getattr(self, 'subject_teacher_assignments', []) if a.is_active]
+
+        # In case legacy subject.teacher_id is set but not yet in STA
+        sta_subjs = {a.subject_id for a in active_sta}
+        legacy_subjs = [s for s in getattr(self, 'subjects', []) if s.id not in sta_subjs]
+
+        total_subjects = len(active_sta) + len(legacy_subjs)
+        class_ids = {a.class_id for a in active_sta} | {s.class_id for s in legacy_subjs} | {a.class_id for a in active_cta}
+
+        ct_classes = [a.class_ref.full_name for a in active_cta if a.class_ref]
+        subj_names = [a.subject.name for a in active_sta if a.subject] + [s.name for s in legacy_subjs]
+
+        # Attendance count
+        from models import AttendanceRecord
+        total_sessions = AttendanceRecord.query.filter_by(marked_by=self.id).count() if self.id else 0
+
+        return {
+            'is_class_teacher': len(active_cta) > 0,
+            'class_teacher_count': len(active_cta),
+            'class_teacher_classes': ct_classes,
+            'active_subjects_count': total_subjects,
+            'active_subject_names': list(dict.fromkeys(subj_names)),
+            'distinct_classes_count': len(class_ids),
+            'attendance_sessions_count': total_sessions
+        }
 
 
 class Role(db.Model):
@@ -98,14 +143,45 @@ class Class(db.Model):
     section = db.Column(db.String(10))
     year = db.Column(db.Integer)
     department_id = db.Column(db.Integer, db.ForeignKey('departments.id'), nullable=False)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     students = db.relationship('Student', backref='class_ref', lazy=True, cascade="all, delete-orphan")
     subjects = db.relationship('Subject', backref='class_ref', lazy=True, cascade="all, delete-orphan")
+    teacher_assignments = db.relationship('ClassTeacherAssignment', backref='class_ref', lazy=True, cascade="all, delete-orphan")
+    subject_assignments = db.relationship('SubjectTeacherAssignment', backref='class_ref', lazy=True, cascade="all, delete-orphan")
 
     @property
     def full_name(self):
         return f"{self.name} - {self.section}" if self.section else self.name
+
+    @property
+    def current_class_teacher(self):
+        assignment = ClassTeacherAssignment.query.filter_by(class_id=self.id, is_active=True).first()
+        return assignment.teacher if assignment else None
+
+    @property
+    def current_class_teacher_assignment(self):
+        return ClassTeacherAssignment.query.filter_by(class_id=self.id, is_active=True).first()
+
+    @property
+    def active_subject_teachers(self):
+        assignments = SubjectTeacherAssignment.query.filter_by(class_id=self.id, is_active=True).all()
+        teachers = []
+        seen = set()
+        for a in assignments:
+            if a.teacher and a.teacher.id not in seen:
+                seen.add(a.teacher.id)
+                teachers.append(a.teacher)
+        for s in self.subjects:
+            if s.teacher and s.teacher.id not in seen:
+                seen.add(s.teacher.id)
+                teachers.append(s.teacher)
+        return teachers
+
+    @property
+    def active_subject_assignments(self):
+        return SubjectTeacherAssignment.query.filter_by(class_id=self.id, is_active=True).all()
 
 
 class Subject(db.Model):
@@ -120,6 +196,61 @@ class Subject(db.Model):
 
     teacher = db.relationship('User', backref='subjects', foreign_keys=[teacher_id])
     attendance_records = db.relationship('AttendanceRecord', backref='subject', lazy=True, cascade="all, delete-orphan")
+    teacher_assignments = db.relationship('SubjectTeacherAssignment', backref='subject', lazy=True, cascade="all, delete-orphan")
+
+    @property
+    def active_teachers(self):
+        assignments = SubjectTeacherAssignment.query.filter_by(subject_id=self.id, is_active=True).all()
+        teachers = [a.teacher for a in assignments if a.teacher]
+        if not teachers and self.teacher:
+            teachers = [self.teacher]
+        return teachers
+
+    @property
+    def is_assigned(self):
+        return len(self.active_teachers) > 0
+
+
+class ClassTeacherAssignment(db.Model):
+    __tablename__ = 'class_teacher_assignments'
+    id = db.Column(db.Integer, primary_key=True)
+    class_id = db.Column(db.Integer, db.ForeignKey('classes.id', ondelete='CASCADE'), nullable=False, index=True)
+    teacher_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    academic_year = db.Column(db.String(20), nullable=True)
+    is_active = db.Column(db.Boolean, default=True, nullable=False, index=True)
+    assigned_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    assigned_by_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    ended_at = db.Column(db.DateTime, nullable=True)
+
+    teacher = db.relationship('User', foreign_keys=[teacher_id], backref='class_teacher_assignments')
+    assigned_by = db.relationship('User', foreign_keys=[assigned_by_id])
+
+    __table_args__ = (
+        db.Index('idx_cta_class_active', 'class_id', 'is_active'),
+        db.Index('idx_cta_teacher_active', 'teacher_id', 'is_active'),
+    )
+
+
+class SubjectTeacherAssignment(db.Model):
+    __tablename__ = 'subject_teacher_assignments'
+    id = db.Column(db.Integer, primary_key=True)
+    subject_id = db.Column(db.Integer, db.ForeignKey('subjects.id', ondelete='CASCADE'), nullable=False, index=True)
+    teacher_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    class_id = db.Column(db.Integer, db.ForeignKey('classes.id', ondelete='CASCADE'), nullable=False, index=True)
+    academic_year = db.Column(db.String(20), nullable=True)
+    is_active = db.Column(db.Boolean, default=True, nullable=False, index=True)
+    assigned_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    assigned_by_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    ended_at = db.Column(db.DateTime, nullable=True)
+
+    teacher = db.relationship('User', foreign_keys=[teacher_id], backref='subject_teacher_assignments')
+    assigned_by = db.relationship('User', foreign_keys=[assigned_by_id])
+
+    __table_args__ = (
+        db.Index('idx_sta_subject_active', 'subject_id', 'is_active'),
+        db.Index('idx_sta_teacher_active', 'teacher_id', 'is_active'),
+        db.Index('idx_sta_class_active', 'class_id', 'is_active'),
+    )
 
 
 class Student(db.Model):
@@ -208,6 +339,16 @@ class Student(db.Model):
         if self.training_images:
             return len(self.training_images)
         return self.photo_count or 0
+
+    @property
+    def latest_photo_submission(self):
+        from models import PhotoVerificationRequest
+        return PhotoVerificationRequest.query.filter_by(student_id=self.id).order_by(PhotoVerificationRequest.id.desc()).first()
+
+    @property
+    def photo_verification_status(self):
+        sub = self.latest_photo_submission
+        return sub.status if sub else 'NOT_SUBMITTED'
 
 
 class StudentTrainingImage(db.Model):
@@ -313,6 +454,104 @@ class AttendanceRecord(db.Model):
     is_finalized = db.Column(db.Boolean, default=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     discrepancy_reports = db.relationship('DiscrepancyReport', backref='attendance', lazy=True, cascade="all, delete-orphan")
+
+
+class PhotoVerificationRequest(db.Model):
+    __tablename__ = 'photo_verification_requests'
+    id = db.Column(db.Integer, primary_key=True)
+    student_id = db.Column(db.Integer, db.ForeignKey('students.id', ondelete='CASCADE'), nullable=False, index=True)
+    class_id = db.Column(db.Integer, db.ForeignKey('classes.id', ondelete='CASCADE'), nullable=False, index=True)
+    assigned_teacher_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True, index=True)
+    status = db.Column(db.String(30), default='DRAFT', nullable=False, index=True)
+    # Valid statuses: 'DRAFT', 'PENDING_TEACHER', 'RESUBMISSION_REQUIRED', 'TEACHER_APPROVED', 'REJECTED'
+    version = db.Column(db.Integer, default=1, nullable=False)
+    submitted_at = db.Column(db.DateTime, nullable=True)
+    reviewed_at = db.Column(db.DateTime, nullable=True)
+    reviewed_by_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    student = db.relationship('Student', backref=db.backref('photo_verification_requests', cascade="all, delete-orphan", lazy=True))
+    class_ref = db.relationship('Class')
+    assigned_teacher = db.relationship('User', foreign_keys=[assigned_teacher_id])
+    reviewer = db.relationship('User', foreign_keys=[reviewed_by_id])
+    images = db.relationship('StudentPhotoSubmissionImage', backref='submission', cascade="all, delete-orphan", lazy='joined', order_by='StudentPhotoSubmissionImage.id.asc()')
+    review_history = db.relationship('PhotoReviewHistory', backref='submission', cascade="all, delete-orphan", order_by="desc(PhotoReviewHistory.created_at)")
+
+    @property
+    def is_assigned(self):
+        return bool(self.assigned_teacher_id or (self.class_ref and self.class_ref.current_class_teacher))
+
+    @property
+    def current_teacher(self):
+        if self.assigned_teacher:
+            return self.assigned_teacher
+        if self.class_ref and self.class_ref.current_class_teacher:
+            return self.class_ref.current_class_teacher
+        return None
+
+    @property
+    def latest_feedback(self):
+        return self.review_history[0] if self.review_history else None
+
+    @property
+    def pending_assignment(self):
+        return self.status == 'PENDING_TEACHER' and self.current_teacher is None
+
+
+class StudentPhotoSubmissionImage(db.Model):
+    __tablename__ = 'student_photo_submission_images'
+    id = db.Column(db.Integer, primary_key=True)
+    submission_id = db.Column(db.Integer, db.ForeignKey('photo_verification_requests.id', ondelete='CASCADE'), nullable=False, index=True)
+    student_id = db.Column(db.Integer, db.ForeignKey('students.id', ondelete='CASCADE'), nullable=False, index=True)
+    filename = db.Column(db.String(255), nullable=False)
+    filepath = db.Column(db.String(500), nullable=False)
+    thumb_path = db.Column(db.String(500), nullable=True)
+    uploaded_at = db.Column(db.DateTime, default=datetime.utcnow)
+    is_flagged_for_resubmission = db.Column(db.Boolean, default=False)
+    flag_reason = db.Column(db.String(255), nullable=True)
+    status = db.Column(db.String(30), default='PENDING', nullable=False) # 'PENDING', 'APPROVED', 'REJECTED', 'NEEDS_RESUBMISSION'
+
+    student = db.relationship('Student', foreign_keys=[student_id])
+
+
+class PhotoReviewHistory(db.Model):
+    __tablename__ = 'photo_review_histories'
+    id = db.Column(db.Integer, primary_key=True)
+    submission_id = db.Column(db.Integer, db.ForeignKey('photo_verification_requests.id', ondelete='CASCADE'), nullable=False, index=True)
+    student_id = db.Column(db.Integer, db.ForeignKey('students.id', ondelete='CASCADE'), nullable=False, index=True)
+    teacher_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    action = db.Column(db.String(30), nullable=False) # 'APPROVE', 'REJECT', 'REQUEST_RESUBMISSION'
+    comments = db.Column(db.Text, nullable=False)
+    affected_images_json = db.Column(db.Text, nullable=True) # JSON list of image IDs flagged
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    teacher = db.relationship('User', foreign_keys=[teacher_id])
+    student = db.relationship('Student', foreign_keys=[student_id])
+
+    @property
+    def affected_image_ids(self):
+        if not self.affected_images_json:
+            return []
+        try:
+            return json.loads(self.affected_images_json)
+        except Exception:
+            return []
+
+
+class Notification(db.Model):
+    __tablename__ = 'notifications'
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    title = db.Column(db.String(150), nullable=False)
+    message = db.Column(db.Text, nullable=False)
+    category = db.Column(db.String(30), default='info') # 'info', 'success', 'warning', 'danger'
+    link_url = db.Column(db.String(255), nullable=True)
+    is_read = db.Column(db.Boolean, default=False, index=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    user = db.relationship('User', backref=db.backref('notifications', cascade="all, delete-orphan", lazy='dynamic'))
+
 
 
 class ApprovalRequest(db.Model):

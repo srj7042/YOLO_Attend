@@ -19,4 +19,14 @@ try:
 except Exception as e:
     print(f"   Error downloading DeepFace models: {e}")
 
+try:
+    from ai.hf_embedder import preload_hf_model
+    print("3. Pre-downloading Hugging Face Vision Transformer model...")
+    if preload_hf_model():
+        print("   Hugging Face Vision model ready.")
+    else:
+        print("   Bypassed Hugging Face model download.")
+except Exception as e:
+    print(f"   Error downloading Hugging Face models: {e}")
+
 print("--- All AI models and weights are now cached locally ---")

@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% block title %}Student Photo Verification Queue — SmartAttend{% endblock %}
+{% block page_title %}Student Photo Verifications{% endblock %}
+
+{% block content %}
+<div class="fu fu1" style="max-width:1200px; margin:0 auto;">
+
+  <!-- Header -->
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:24px; flex-wrap:wrap; gap:16px;">
+    <div>
+      <h1 style="font-family:var(--font-heading); font-size:26px; font-weight:800; color:var(--t0); margin-bottom:4px; display:flex; align-items:center; gap:10px;">
+        <i class="fas fa-id-card-clip" style="color:var(--brand);"></i> Student Photo Verification Queue
+      </h1>
+      <div style="font-size:13.5px; color:var(--t2);">
+        Review, verify, and approve face photographs submitted by students in your assigned classes.
+      </div>
+    </div>
+
+    <!-- Assigned Classes Pill list -->
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <span style="font-size:12px; font-weight:700; color:var(--t2); text-transform:uppercase;">Assigned Classes:</span>
+      {% if assigned_classes %}
+        {% for c in assigned_classes %}
+          <span class="badge" style="background:var(--glass2); border:1px solid var(--b1); color:var(--brand); font-weight:600;">
+            <i class="fas fa-users-rectangle"></i> {{ c.full_name }}
+          </span>
+        {% endfor %}
+      {% else %}
+        <span class="badge bar">No classes currently assigned</span>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- KPI Metric Cards -->
+  <div class="sg fu fu1" style="margin-bottom:20px;">
+    <div class="sc" style="background:var(--b2);">
+      <div class="sc-glow" style="background:#E67E22"></div>
+      <div class="sc-ico iy"><i class="fas fa-clock"></i></div>
+      <div class="sc-val">{{ counts.pending }}</div>
+      <div class="sc-lbl">Pending Review</div>
+    </div>
+    <div class="sc" style="background:var(--b2);">
+      <div class="sc-glow" style="background:var(--green)"></div>
+      <div class="sc-ico ig"><i class="fas fa-check-double"></i></div>
+      <div class="sc-val">{{ counts.approved }}</div>
+      <div class="sc-lbl">Approved Photos</div>
+    </div>
+    <div class="sc" style="background:var(--b2);">
+      <div class="sc-glow" style="background:var(--red)"></div>
+      <div class="sc-ico ir"><i class="fas fa-rotate-left"></i></div>
+      <div class="sc-val">{{ counts.resubmit }}</div>
+      <div class="sc-lbl">Resubmission Required</div>
+    </div>
+    <div class="sc" style="background:var(--b2);">
+      <div class="sc-glow" style="background:var(--brand)"></div>
+      <div class="sc-ico ip"><i class="fas fa-layer-group"></i></div>
+      <div class="sc-val">{{ counts.all }}</div>
+      <div class="sc-lbl">Total Requests</div>
+    </div>
+  </div>
+
+  <!-- Filter Navigation Tabs -->
+  <div style="display:flex; gap:8px; margin-bottom:20px; overflow-x:auto; padding-bottom:6px;">
+    <a href="{{ url_for('teacher.photo_verifications', status='PENDING_TEACHER') }}" class="btn {{ 'bp' if status_filter == 'PENDING_TEACHER' else 'bs' }} btn-sm">
+      <i class="fas fa-clock"></i> Pending ({{ counts.pending }})
+    </a>
+    <a href="{{ url_for('teacher.photo_verifications', status='RESUBMISSION_REQUIRED') }}" class="btn {{ 'bp' if status_filter == 'RESUBMISSION_REQUIRED' else 'bs' }} btn-sm">
+      <i class="fas fa-rotate-left"></i> Resubmission ({{ counts.resubmit }})
+    </a>
+    <a href="{{ url_for('teacher.photo_verifications', status='TEACHER_APPROVED') }}" class="btn {{ 'bp' if status_filter == 'TEACHER_APPROVED' else 'bs' }} btn-sm">
+      <i class="fas fa-check"></i> Approved ({{ counts.approved }})
+    </a>
+    <a href="{{ url_for('teacher.photo_verifications', status='REJECTED') }}" class="btn {{ 'bp' if status_filter == 'REJECTED' else 'bs' }} btn-sm">
+      <i class="fas fa-ban"></i> Rejected ({{ counts.rejected }})
+    </a>
+    <a href="{{ url_for('teacher.photo_verifications', status='ALL') }}" class="btn {{ 'bp' if status_filter == 'ALL' else 'bs' }} btn-sm">
+      <i class="fas fa-list"></i> All Requests ({{ counts.all }})
+    </a>
+  </div>
+
+  <!-- Requests List -->
+  <div class="card fu fu2">
+    {% if not requests %}
+    <div style="text-align:center; padding:48px 20px; color:var(--t2);">
+      <i class="fas fa-clipboard-check" style="font-size:48px; opacity:0.3; margin-bottom:14px; display:block;"></i>
+      <div style="font-size:16px; font-weight:700; color:var(--t1);">No verification requests found</div>
+      <div style="font-size:13px; max-width:440px; margin:6px auto 0;">
+        {% if status_filter == 'PENDING_TEACHER' %}
+          Great job! There are no student photo verification requests currently pending your review.
+        {% else %}
+          No student requests matching the selected filter in your assigned classes.
+        {% endif %}
+      </div>
+    </div>
+    {% else %}
+    <div style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr>
+            <th>Student Profile</th>
+            <th>Class / Division</th>
+            <th>Roll No</th>
+            <th>Photo Previews</th>
+            <th>Submitted At</th>
+            <th>Status</th>
+            <th style="text-align:right;">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for req_item in requests %}
+          {% set st = req_item.student %}
+          <tr>
+            <td>
+              <div style="display:flex; align-items:center; gap:12px;">
+                <div style="width:38px; height:38px; border-radius:50%; background:var(--brand); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:13px; flex-shrink:0;">
+                  {{ st.name[:2]|upper }}
+                </div>
+                <div>
+                  <div style="font-weight:700; color:var(--t0); font-size:13.5px;">{{ st.name }}</div>
+                  <div style="font-size:11.5px; color:var(--t2); font-family:var(--font-mono);">
+                    ID: {{ st.student_id or st.registration_number }}
+                  </div>
+                </div>
+              </div>
+            </td>
+            <td>
+              <div style="font-weight:600; color:var(--t0); font-size:13px;">
+                {{ req_item.class_ref.full_name if req_item.class_ref else 'Unassigned' }}
+              </div>
+              <div style="font-size:11px; color:var(--t2);">
+                {{ req_item.class_ref.department.code if req_item.class_ref and req_item.class_ref.department else (st.branch or '') }}
+              </div>
+            </td>
+            <td>
+              <span class="badge bagr" style="font-size:12px; font-weight:700;">
+                {{ st.roll_number or '-' }}
+              </span>
+            </td>
+            <td>
+              <!-- Thumbnails preview row -->
+              <div style="display:flex; gap:6px; align-items:center;">
+                {% for img in req_item.images[:3] %}
+                <img src="{{ url_for('teacher.serve_teacher_verification_thumb', image_id=img.id) }}" alt="Thumbnail" style="width:34px; height:34px; border-radius:6px; object-fit:cover; border:1px solid var(--b0);">
+                {% endfor %}
+                {% if req_item.images|length > 3 %}
+                <span style="font-size:11px; color:var(--t2); font-weight:700; background:var(--glass2); padding:2px 6px; border-radius:4px;">
+                  +{{ req_item.images|length - 3 }}
+                </span>
+                {% endif %}
+                <span style="font-size:11.5px; color:var(--t2); margin-left:4px;">
+                  ({{ req_item.images|length }} photos)
+                </span>
+              </div>
+            </td>
+            <td>
+              <div style="font-size:12.5px; color:var(--t0); font-weight:500;">
+                {{ req_item.submitted_at.strftime('%d %b %Y') if req_item.submitted_at else req_item.created_at.strftime('%d %b %Y') }}
+              </div>
+              <div style="font-size:11px; color:var(--t2);">
+                {{ req_item.submitted_at.strftime('%H:%M') if req_item.submitted_at else '' }} &bull; v{{ req_item.version }}
+              </div>
+            </td>
+            <td>
+              {% if req_item.status == 'TEACHER_APPROVED' %}
+                <span class="badge bag"><i class="fas fa-check"></i> Approved</span>
+              {% elif req_item.status == 'PENDING_TEACHER' %}
+                <span class="badge" style="background:#EBF5FB; color:#2E86C1; border:1px solid #AED6F1;"><i class="fas fa-clock"></i> Pending Review</span>
+              {% elif req_item.status == 'RESUBMISSION_REQUIRED' %}
+                <span class="badge bar"><i class="fas fa-rotate-left"></i> Resubmit</span>
+              {% elif req_item.status == 'REJECTED' %}
+                <span class="badge bar"><i class="fas fa-times-circle"></i> Rejected</span>
+              {% else %}
+                <span class="badge bagr">Draft</span>
+              {% endif %}
+            </td>
+            <td style="text-align:right;">
+              <a href="{{ url_for('teacher.photo_verification_detail', request_id=req_item.id) }}" class="btn bp btn-sm">
+                <i class="fas fa-magnifying-glass"></i> Inspect &amp; Review
+              </a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+
+</div>
+{% endblock %}

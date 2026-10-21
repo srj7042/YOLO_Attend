@@ -2,6 +2,7 @@ from flask import Blueprint, render_template, redirect, url_for, request, flash,
 from flask_login import login_required, current_user
 from functools import wraps
 from extensions import db
+from sqlalchemy.exc import IntegrityError
 from models import User, Department, Class, Subject, Student, StudentTrainingImage, AttendanceRecord, ApprovalRequest, PendingStudent, AuditLog, generate_registration_and_roll_number
 from datetime import datetime, date, timedelta
 from werkzeug.utils import secure_filename
@@ -334,6 +335,7 @@ def add_single_student():
     name = request.form.get('name', '').strip()
     email = request.form.get('email', '').strip().lower()
     phone = request.form.get('phone', '').strip()
+    phone = phone if phone else None
     branch = request.form.get('branch', '').strip()
     class_id = request.form.get('class_id', type=int)
     address = request.form.get('address', '').strip()
@@ -512,46 +514,68 @@ def verify_student(id):
         flash('Cannot verify student: No class exists in system to assign.', 'error')
         return redirect(url_for('admin.student_registration', tab='pending'))
 
+    # Clean and sanitize email and phone values
+    email_clean = (pending.email or '').strip().lower()
+    phone_raw = (pending.phone or '').strip()
+    phone_clean = phone_raw if phone_raw else None
+
+    # Pre-checks for duplicate Student records before insertion
+    if email_clean and Student.query.filter_by(email=email_clean).first():
+        flash(f'Cannot verify student "{pending.name}": Email "{email_clean}" is already assigned to an existing active student.', 'error')
+        return redirect(url_for('admin.student_registration', tab='pending'))
+
+    if phone_clean and Student.query.filter_by(phone=phone_clean).first():
+        flash(f'Cannot verify student "{pending.name}": Phone number "{phone_clean}" is already assigned to an existing active student.', 'error')
+        return redirect(url_for('admin.student_registration', tab='pending'))
+
     # Generate Registration Number & Roll Number
     reg_number, roll_number = generate_registration_and_roll_number(pending.branch, class_id)
 
-    # 1. Create active Student record
-    student = Student(
-        student_id=reg_number,
-        registration_number=reg_number,
-        roll_number=roll_number,
-        name=pending.name,
-        branch=pending.branch,
-        class_id=class_id,
-        email=pending.email,
-        phone=pending.phone,
-        address=pending.address
-    )
-    db.session.add(student)
-    db.session.flush()
+    if User.query.filter_by(username=reg_number).first():
+        flash(f'Cannot verify student "{pending.name}": Generated Registration Number "{reg_number}" conflicts with an existing user account.', 'error')
+        return redirect(url_for('admin.student_registration', tab='pending'))
 
-    # 2. Create User account for student login
-    student_user = User(
-        username=reg_number,
-        name=pending.name,
-        email=pending.email,
-        role='student',
-        student_id=student.id,
-        is_active_account=True
-    )
-    student_user.set_password('password123')
-    db.session.add(student_user)
+    try:
+        # 1. Create active Student record
+        student = Student(
+            student_id=reg_number,
+            registration_number=reg_number,
+            roll_number=roll_number,
+            name=pending.name,
+            branch=pending.branch,
+            class_id=class_id,
+            email=email_clean,
+            phone=phone_clean,
+            address=pending.address
+        )
+        db.session.add(student)
+        db.session.flush()
 
-    # 3. Update PendingStudent record
-    pending.status = 'verified'
-    pending.verified_at = datetime.utcnow()
-    pending.verified_by_id = current_user.id
-    pending.generated_reg_number = reg_number
-    pending.generated_roll_number = roll_number
+        # 2. Create User account for student login
+        student_user = User(
+            username=reg_number,
+            name=pending.name,
+            email=email_clean,
+            role='student',
+            student_id=student.id,
+            is_active_account=True
+        )
+        student_user.set_password('password123')
+        db.session.add(student_user)
 
-    db.session.commit()
+        # 3. Update PendingStudent record
+        pending.status = 'verified'
+        pending.verified_at = datetime.utcnow()
+        pending.verified_by_id = current_user.id
+        pending.generated_reg_number = reg_number
+        pending.generated_roll_number = roll_number
 
-    flash(f'✅ Student {pending.name} verified! Reg No: {reg_number} | Roll No: {roll_number} | Default Password: password123', 'success')
+        db.session.commit()
+        flash(f'✅ Student {pending.name} verified! Reg No: {reg_number} | Roll No: {roll_number} | Default Password: password123', 'success')
+    except IntegrityError as e:
+        db.session.rollback()
+        flash(f'Cannot verify student "{pending.name}": A unique constraint conflict occurred. A student with this phone number or email is already registered in the system.', 'error')
+
     return redirect(url_for('admin.student_registration', tab='pending'))
 
 @admin_bp.route('/student-registration/reject/<int:id>', methods=['POST'])
@@ -1026,6 +1050,17 @@ def train_student(student_id):
     - Returns real measured training quality and consistency metrics.
     """
     student = Student.query.get_or_404(student_id)
+
+    # Enforce Teacher Photo Verification Approval Gating (Requirement 10)
+    latest_verification = student.latest_photo_submission
+    if latest_verification and latest_verification.status != 'TEACHER_APPROVED':
+        return jsonify({
+            'success': False,
+            'message': f"Student {student.name}'s face photos are currently in '{latest_verification.status}' status. Only Class Teacher approved face photos can be trained into the biometric recognition pipeline.",
+            'status': student.status_label,
+            'has_embeddings': student.has_embeddings
+        }), 400
+
     images = StudentTrainingImage.query.filter_by(student_id=student.id).all()
 
     if not images:
@@ -1144,6 +1179,13 @@ def train_all_students():
     print(f"[YOLO-BATCH-TRAIN] Starting batch training across {len(students)} students...")
 
     for student in students:
+        # Check teacher verification gating (Requirement 10)
+        latest_verification = student.latest_photo_submission
+        if latest_verification and latest_verification.status != 'TEACHER_APPROVED':
+            skipped_no_photos += 1
+            print(f"[YOLO-BATCH-TRAIN] Skipping {student.name}: photo verification status is '{latest_verification.status}'.")
+            continue
+
         images = StudentTrainingImage.query.filter_by(student_id=student.id).all()
         image_paths = [img.filepath for img in images if os.path.exists(img.filepath)]
 

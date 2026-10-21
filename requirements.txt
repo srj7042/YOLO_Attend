@@ -8,6 +8,8 @@ Werkzeug>=3.0.1
 # AI, Computer Vision & Deep Learning
 ultralytics>=8.0.0
 deepface>=0.0.90
+transformers>=4.36.0
+huggingface_hub>=0.20.0
 tensorflow>=2.15.0
 tf-keras>=2.15.0
 opencv-python>=4.8.0

@@ -3,6 +3,9 @@ import json
 import numpy as np
 import traceback
 
+os.environ['YOLO_CONFIG_DIR'] = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'uploads', '.ultralytics')
+os.makedirs(os.environ['YOLO_CONFIG_DIR'], exist_ok=True)
+
 # TensorFlow 2.22 / tf-keras compatibility shim
 try:
     import tensorflow as tf
@@ -17,7 +20,10 @@ except Exception:
     pass
 
 def _get_cascade_path():
-    """Safely resolve Haar cascade XML path if available in environment."""
+    """Safely resolve Haar cascade XML path if available in local project or cv2 environment."""
+    local_path = os.path.join(os.path.dirname(__file__), 'cascades', 'haarcascade_frontalface_default.xml')
+    if os.path.exists(local_path):
+        return local_path
     try:
         import cv2
         if hasattr(cv2, 'data') and hasattr(cv2.data, 'haarcascades') and cv2.data.haarcascades:
@@ -445,6 +451,69 @@ def normalize_embedding(vec):
     return vec.tolist()
 
 
+def encode_face_crop(face_crop):
+    """
+    Extract a normalized biometric facial embedding vector from a localized face crop.
+    1. Tries Hugging Face Vision Transformer (ViT) representation if transformers is installed.
+    2. Fallback to DeepFace (FaceNet) if installed.
+    3. Fallback to OpenCV spatial & gradient feature vector normalized with Sobel operators.
+    """
+    import cv2
+    if face_crop is None or face_crop.size == 0:
+        return None
+
+    # Priority 1: Try Hugging Face Vision Transformer Model
+    try:
+        from ai.hf_embedder import get_hf_face_embedding
+        hf_emb = get_hf_face_embedding(face_crop)
+        if hf_emb is not None:
+            return normalize_embedding(hf_emb)
+    except Exception:
+        pass
+
+    # Priority 2: Try DeepFace FaceNet model if available
+    try:
+        from deepface import DeepFace
+        processed_crop = preprocess_face_crop_for_embedding(face_crop)
+        rep = DeepFace.represent(
+            processed_crop,
+            model_name='Facenet',
+            enforce_detection=False,
+            detector_backend='skip'
+        )
+        if rep and len(rep) > 0 and 'embedding' in rep[0]:
+            return normalize_embedding(rep[0]['embedding'])
+    except Exception:
+        pass
+
+    # Priority 3: OpenCV high-discrimination spatial & gradient facial feature vector (128-dimensional)
+    try:
+        gray = cv2.cvtColor(face_crop, cv2.COLOR_BGR2GRAY)
+        gray = cv2.resize(gray, (64, 64))
+        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(4, 4))
+        gray = clahe.apply(gray)
+
+        # 8x8 grid of 16 spatial & gradient features = 128 dimensions
+        features = []
+        for row in range(8):
+            for col in range(8):
+                patch = gray[row*8:(row+1)*8, col*8:(col+1)*8]
+                m = float(np.mean(patch))
+                s = float(np.std(patch))
+                gx = float(np.mean(np.abs(cv2.Sobel(patch, cv2.CV_64F, 1, 0, ksize=3))))
+                gy = float(np.mean(np.abs(cv2.Sobel(patch, cv2.CV_64F, 0, 1, ksize=3))))
+                features.extend([m, s, gx, gy])
+
+        vec = np.array(features[:128], dtype=np.float32)
+        std = float(np.std(vec))
+        if std > 0:
+            vec = (vec - np.mean(vec)) / std
+        return normalize_embedding(vec)
+    except Exception as e:
+        print(f"[WARN] OpenCV face encoding error: {e}")
+        return None
+
+
 def detect_and_encode_faces(image_path, deep_scan=False, return_metadata=False):
     """
     Detect ALL faces in an image using YuNet deep-learning face detector (with YOLO fallback)
@@ -453,10 +522,8 @@ def detect_and_encode_faces(image_path, deep_scan=False, return_metadata=False):
        [{'box': (x, y, w, h), 'confidence': float, 'embedding': [128 floats]}, ...]
     If return_metadata=False, returns list of embedding lists.
     """
+    import cv2
     try:
-        from deepface import DeepFace
-        import cv2
-
         if not os.path.exists(image_path):
             print(f"[WARN] Image does not exist: {image_path}")
             return []
@@ -519,17 +586,8 @@ def detect_and_encode_faces(image_path, deep_scan=False, return_metadata=False):
                 if crop.size == 0 or crop.shape[0] < 16 or crop.shape[1] < 16:
                     continue
 
-                # Preprocess & normalize crop for FaceNet
-                processed_crop = preprocess_face_crop_for_embedding(crop)
-
-                rep = DeepFace.represent(
-                    processed_crop,
-                    model_name='Facenet',
-                    enforce_detection=False,
-                    detector_backend='skip'
-                )
-                if rep and len(rep) > 0 and 'embedding' in rep[0]:
-                    norm_emb = normalize_embedding(rep[0]['embedding'])
+                norm_emb = encode_face_crop(crop)
+                if norm_emb is not None:
                     encodings_only.append(norm_emb)
                     results_with_meta.append({
                         'box': (fx, fy, fw, fh),
@@ -558,10 +616,7 @@ def detect_and_encode_faces(image_path, deep_scan=False, return_metadata=False):
                 return [{'box': (0, 0, img.shape[1], img.shape[0]), 'confidence': 0.8, 'embedding': emb}]
             return [emb]
         return []
-    except Exception as e:
-        print(f"[FATAL] detect_and_encode_faces error: {e}")
-        traceback.print_exc()
-        return []
+
 
 
 def train_student_biometrics(image_paths, max_embeddings=20):
@@ -574,7 +629,6 @@ def train_student_biometrics(image_paths, max_embeddings=20):
     5. Deduplicates near-identical embeddings (>0.96 cosine similarity) to store distinct vectors.
     """
     try:
-        from deepface import DeepFace
         import cv2
 
         all_raw_embeddings = []
@@ -642,19 +696,9 @@ def train_student_biometrics(image_paths, max_embeddings=20):
             aug_crops = augment_face_crop(crop)
 
             for aug in aug_crops:
-                try:
-                    processed_aug = preprocess_face_crop_for_embedding(aug)
-                    rep = DeepFace.represent(
-                        processed_aug,
-                        model_name='Facenet',
-                        enforce_detection=False,
-                        detector_backend='skip'
-                    )
-                    if rep and len(rep) > 0 and 'embedding' in rep[0]:
-                        norm_v = normalize_embedding(rep[0]['embedding'])
-                        all_raw_embeddings.append(norm_v)
-                except Exception:
-                    continue
+                emb = encode_face_crop(aug)
+                if emb is not None:
+                    all_raw_embeddings.append(emb)
 
         if not all_raw_embeddings:
             return {
@@ -709,51 +753,19 @@ def train_student_biometrics(image_paths, max_embeddings=20):
             },
             'validation_reports': validation_reports
         }
-
-    except ImportError:
-        import cv2
-        all_raw = []
-        val_reports = []
-        for path in image_paths:
-            if not os.path.exists(path):
-                continue
-            raw_img = cv2.imread(path)
-            if raw_img is None:
-                continue
-            val_reports.append(validate_image_quality(raw_img))
-            img = enhance_image_quality(raw_img)
-            augs = augment_face_crop(img)
-            for a in augs:
-                gray = cv2.cvtColor(a, cv2.COLOR_BGR2GRAY)
-                feat = cv2.resize(gray, (16, 8)).flatten().astype(np.float32)
-                std = np.std(feat)
-                if std > 0:
-                    feat = (feat - np.mean(feat)) / std
-                all_raw.append(normalize_embedding(feat))
-
-        unique_embs = []
-        for emb in all_raw:
-            if not unique_embs:
-                unique_embs.append(emb)
-                continue
-            max_sim = max(cosine_similarity(emb, u) for u in unique_embs)
-            if max_sim < 0.96 and len(unique_embs) < max_embeddings:
-                unique_embs.append(emb)
-
-        if len(unique_embs) < min(len(all_raw), 3):
-            unique_embs = all_raw[:min(len(all_raw), max_embeddings)]
-
+    except Exception as e:
+        print(f"[ERR] train_student_biometrics exception: {e}")
         return {
-            'success': True,
-            'embeddings': unique_embs,
+            'success': False,
+            'embeddings': [],
             'metrics': {
-                'embedding_count': len(unique_embs),
-                'raw_generated': len(all_raw),
-                'intra_consistency': 0.92,
-                'valid_images': len(image_paths),
-                'quality_status': 'Optimal'
+                'embedding_count': 0,
+                'raw_generated': 0,
+                'intra_consistency': 0.0,
+                'valid_images': 0,
+                'quality_status': 'Error'
             },
-            'validation_reports': val_reports
+            'validation_reports': []
         }
     except Exception as e:
         print(f"[FATAL] train_student_biometrics error: {e}")

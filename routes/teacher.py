@@ -1,13 +1,17 @@
-from flask import Blueprint, render_template, redirect, url_for, request, flash, jsonify, send_file
+from flask import Blueprint, render_template, redirect, url_for, request, flash, jsonify, send_file, abort, make_response
 from flask_login import login_required, current_user
 from functools import wraps
-from models import User, Class, Subject, Student, StudentTrainingImage, AttendanceRecord, ApprovalRequest, Department
+from models import (
+    User, Class, Subject, Student, StudentTrainingImage, AttendanceRecord,
+    ApprovalRequest, Department, ClassTeacherAssignment, PhotoVerificationRequest,
+    StudentPhotoSubmissionImage, PhotoReviewHistory, Notification, AuditLog
+)
 from extensions import db
 from datetime import datetime, date, timedelta
 import csv, io, json, os, pandas as pd
 from werkzeug.utils import secure_filename
 from config import Config
-from utils.image_utils import save_and_optimize_student_photo, is_allowed_image
+from utils.image_utils import save_and_optimize_student_photo, is_allowed_image, get_or_create_thumbnail
 from utils.job_manager import attendance_jobs
 
 teacher_bp = Blueprint('teacher', __name__)
@@ -1136,3 +1140,361 @@ def mark_attendance_manual():
     
     db.session.commit()
     return jsonify({'success': True})
+
+
+# =====================================================================
+# TEACHER STUDENT PHOTO VERIFICATION QUEUE & REVIEW ACTIONS
+# =====================================================================
+
+def verify_teacher_csrf():
+    """Validates CSRF token for teacher state-changing requests."""
+    from flask import current_app
+    if not current_app.config.get('WTF_CSRF_ENABLED', True) or current_app.config.get('TESTING', False):
+        return True, None
+    from flask_wtf.csrf import validate_csrf
+    token = request.form.get('csrf_token') or request.headers.get('X-CSRFToken') or request.headers.get('X-CSRF-Token')
+    if not token:
+        return False, "CSRF token missing from request."
+    try:
+        validate_csrf(token)
+        return True, None
+    except Exception as e:
+        return False, f"CSRF validation failed: {str(e)}"
+
+
+@teacher_bp.route('/photo-verifications')
+@login_required
+@teacher_required
+def photo_verifications():
+    """
+    Teacher review queue:
+    - Strictly displays verification requests from classes assigned to the current teacher.
+    - Displays student name, roll number, branch, year, division, upload date, photo previews, image count.
+    - Status filter: ALL, PENDING_TEACHER, RESUBMISSION_REQUIRED, TEACHER_APPROVED, REJECTED.
+    """
+    # 1. Authoritative assigned classes lookup
+    active_assignments = ClassTeacherAssignment.query.filter_by(teacher_id=current_user.id, is_active=True).all()
+    assigned_class_ids = [a.class_id for a in active_assignments]
+    assigned_classes = [a.class_ref for a in active_assignments if a.class_ref]
+
+    # Admins can view all classes as superusers
+    if current_user.role == 'admin':
+        assigned_classes = Class.query.all()
+        assigned_class_ids = [c.id for c in assigned_classes]
+
+    status_filter = request.args.get('status', 'PENDING_TEACHER').strip().upper()
+    valid_statuses = {'ALL', 'PENDING_TEACHER', 'RESUBMISSION_REQUIRED', 'TEACHER_APPROVED', 'REJECTED'}
+    if status_filter not in valid_statuses:
+        status_filter = 'ALL'
+
+    # 2. Query requests for assigned classes (exclude unsubmitted student drafts)
+    base_query = PhotoVerificationRequest.query.filter(
+        PhotoVerificationRequest.class_id.in_(assigned_class_ids or [0]),
+        PhotoVerificationRequest.status != 'DRAFT'
+    )
+
+    # 3. Calculate category counts
+    counts = {
+        'all': base_query.count(),
+        'pending': base_query.filter(PhotoVerificationRequest.status == 'PENDING_TEACHER').count(),
+        'resubmit': base_query.filter(PhotoVerificationRequest.status == 'RESUBMISSION_REQUIRED').count(),
+        'approved': base_query.filter(PhotoVerificationRequest.status == 'TEACHER_APPROVED').count(),
+        'rejected': base_query.filter(PhotoVerificationRequest.status == 'REJECTED').count()
+    }
+
+    if status_filter != 'ALL':
+        filtered_query = base_query.filter(PhotoVerificationRequest.status == status_filter)
+    else:
+        filtered_query = base_query
+
+    requests_list = filtered_query.order_by(
+        PhotoVerificationRequest.submitted_at.desc(),
+        PhotoVerificationRequest.created_at.desc()
+    ).all()
+
+    return render_template(
+        'teacher/photo_verifications.html',
+        requests=requests_list,
+        assigned_classes=assigned_classes,
+        status_filter=status_filter,
+        counts=counts
+    )
+
+
+@teacher_bp.route('/photo-verifications/<int:request_id>')
+@login_required
+@teacher_required
+def photo_verification_detail(request_id):
+    """
+    Teacher inspection view for an individual student photo submission:
+    - Authoritative permission check: verifies student belongs to teacher's assigned class.
+    - High-resolution individual photo viewer.
+    - Displays full student profile details, submission history, and reviewer notes.
+    - Provides action controls: Approve, Request Resubmission, Reject.
+    """
+    req = PhotoVerificationRequest.query.get_or_404(request_id)
+
+    # Backend permission check: teacher must be assigned to student's class
+    if current_user.role != 'admin':
+        is_assigned = ClassTeacherAssignment.query.filter_by(
+            class_id=req.class_id,
+            teacher_id=current_user.id,
+            is_active=True
+        ).first()
+        if not is_assigned:
+            flash("Access denied: You are not assigned as the Class Teacher for this student's class.", "error")
+            return redirect(url_for('teacher.photo_verifications'))
+
+    student = req.student
+    cls = req.class_ref
+    dept = cls.department if cls else None
+    images = req.images
+    history = req.review_history
+
+    return render_template(
+        'teacher/photo_verification_detail.html',
+        req=req,
+        student=student,
+        cls=cls,
+        dept=dept,
+        images=images,
+        history=history
+    )
+
+
+@teacher_bp.route('/photo-verifications/<int:request_id>/action', methods=['POST'])
+@login_required
+@teacher_required
+def photo_verification_action(request_id):
+    """
+    Executes teacher decision on photo submission:
+    - Actions: APPROVE, REQUEST_RESUBMISSION, REJECT.
+    - Enforces assigned-class authorization on backend.
+    - Mandatory descriptive comments for rejection/resubmission (minimum 5 chars).
+    - Preserves audit trail in photo_review_histories and audit_logs.
+    - Dispatches in-app notification to the student.
+    - If approved, syncs images to StudentTrainingImage for biometric training eligibility.
+    """
+    ok, err = verify_teacher_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('teacher.photo_verification_detail', request_id=request_id))
+
+    req = PhotoVerificationRequest.query.get_or_404(request_id)
+
+    # Strict class-teacher assignment verification
+    if current_user.role != 'admin':
+        is_assigned = ClassTeacherAssignment.query.filter_by(
+            class_id=req.class_id,
+            teacher_id=current_user.id,
+            is_active=True
+        ).first()
+        if not is_assigned:
+            abort(403)
+
+    action = (request.form.get('action') or '').strip().upper()
+    comments = (request.form.get('comments') or '').strip()
+    flagged_image_ids = request.form.getlist('flagged_images')
+
+    if action not in ('APPROVE', 'REQUEST_RESUBMISSION', 'REJECT'):
+        flash('Invalid verification action specified.', 'error')
+        return redirect(url_for('teacher.photo_verification_detail', request_id=req.id))
+
+    # Meaningful comment enforcement for rejection or resubmission
+    if action in ('REQUEST_RESUBMISSION', 'REJECT'):
+        if len(comments) < 5:
+            flash('A descriptive comment explaining the reason is required (minimum 5 characters).', 'error')
+            return redirect(url_for('teacher.photo_verification_detail', request_id=req.id))
+
+    student = req.student
+    student_user = User.query.filter_by(student_id=student.id).first()
+    if not student_user:
+        student_user = User.query.filter_by(username=student.student_id).first()
+
+    now = datetime.utcnow()
+    req.reviewed_by_id = current_user.id
+    req.reviewed_at = now
+    req.updated_at = now
+
+    if action == 'APPROVE':
+        req.status = 'TEACHER_APPROVED'
+        for img in req.images:
+            img.status = 'APPROVED'
+            img.is_flagged_for_resubmission = False
+
+        # Synchronize approved photos into StudentTrainingImage for the FaceNet pipeline
+        StudentTrainingImage.query.filter_by(student_id=student.id).delete()
+        for img in req.images:
+            db.session.add(StudentTrainingImage(
+                student_id=student.id,
+                filename=img.filename,
+                filepath=img.filepath,
+                uploaded_at=img.uploaded_at
+            ))
+        student.photo_count = len(req.images)
+
+        # Audit history record
+        review_note = comments if comments else "Approved: Face photos meet institution verification standards."
+        db.session.add(PhotoReviewHistory(
+            submission_id=req.id,
+            student_id=student.id,
+            teacher_id=current_user.id,
+            action='APPROVE',
+            comments=review_note
+        ))
+
+        # In-app notification to student
+        if student_user:
+            db.session.add(Notification(
+                user_id=student_user.id,
+                title="Face Photos Approved! ✅",
+                message=f"Class Teacher {current_user.name} approved your face photos. Status: Approved.",
+                category="success",
+                link_url=url_for('student.face_verification')
+            ))
+
+        flash(f"✅ Successfully approved face photos for {student.name}.", "success")
+
+    elif action == 'REQUEST_RESUBMISSION':
+        req.status = 'RESUBMISSION_REQUIRED'
+        flagged_ints = []
+        for img in req.images:
+            if str(img.id) in flagged_image_ids:
+                img.is_flagged_for_resubmission = True
+                img.status = 'NEEDS_RESUBMISSION'
+                img.flag_reason = comments
+                flagged_ints.append(img.id)
+            else:
+                img.is_flagged_for_resubmission = False
+
+        db.session.add(PhotoReviewHistory(
+            submission_id=req.id,
+            student_id=student.id,
+            teacher_id=current_user.id,
+            action='REQUEST_RESUBMISSION',
+            comments=comments,
+            affected_images_json=json.dumps(flagged_ints)
+        ))
+
+        if student_user:
+            db.session.add(Notification(
+                user_id=student_user.id,
+                title="Action Required: Photo Resubmission ⚠️",
+                message=f"Class Teacher {current_user.name} requested new face photos: {comments}",
+                category="warning",
+                link_url=url_for('student.face_verification')
+            ))
+
+        flash(f"Resubmission request sent to {student.name}.", "warning")
+
+    elif action == 'REJECT':
+        req.status = 'REJECTED'
+        for img in req.images:
+            img.status = 'REJECTED'
+
+        db.session.add(PhotoReviewHistory(
+            submission_id=req.id,
+            student_id=student.id,
+            teacher_id=current_user.id,
+            action='REJECT',
+            comments=comments
+        ))
+
+        if student_user:
+            db.session.add(Notification(
+                user_id=student_user.id,
+                title="Face Photos Rejected ❌",
+                message=f"Class Teacher {current_user.name} rejected your photo submission: {comments}",
+                category="danger",
+                link_url=url_for('student.face_verification')
+            ))
+
+        flash(f"Rejected face photo submission for {student.name}.", "error")
+
+    # System audit log
+    db.session.add(AuditLog(
+        user_id=current_user.id,
+        username=current_user.username,
+        action=f"TEACHER_PHOTO_REVIEW_{action}",
+        description=(
+            f"Class Teacher {current_user.name} decided '{action}' on photo verification request #{req.id} "
+            f"for student {student.name} (ID: {student.id}, Class: {req.class_ref.full_name if req.class_ref else 'N/A'}). "
+            f"Comments: {comments or 'N/A'}."
+        )
+    ))
+
+    db.session.commit()
+    return redirect(url_for('teacher.photo_verifications'))
+
+
+@teacher_bp.route('/photo-verifications/photo/<int:image_id>')
+@login_required
+@teacher_required
+def serve_teacher_verification_photo(image_id):
+    """
+    Secure authenticated endpoint to serve verification photos to the teacher.
+    Strict class authorization: verified that teacher is assigned to student's class.
+    """
+    img = StudentPhotoSubmissionImage.query.get_or_404(image_id)
+
+    if current_user.role != 'admin':
+        is_assigned = ClassTeacherAssignment.query.filter_by(
+            class_id=img.submission.class_id,
+            teacher_id=current_user.id,
+            is_active=True
+        ).first()
+        if not is_assigned:
+            abort(403)
+
+    if not img.filepath or not os.path.exists(img.filepath):
+        abort(404)
+
+    base_dir = os.path.abspath(Config.UPLOAD_FOLDER)
+    requested_path = os.path.abspath(img.filepath)
+    if os.path.commonpath([base_dir, requested_path]) != base_dir:
+        abort(403)
+
+    mimetype = 'image/webp' if img.filepath.lower().endswith('.webp') else 'image/jpeg'
+    response = make_response(send_file(requested_path, mimetype=mimetype))
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['Cache-Control'] = 'private, no-cache, no-store, must-revalidate'
+    return response
+
+
+@teacher_bp.route('/photo-verifications/thumb/<int:image_id>')
+@login_required
+@teacher_required
+def serve_teacher_verification_thumb(image_id):
+    """
+    Secure authenticated endpoint to serve verification thumbnail images to the teacher.
+    Strict class authorization enforced.
+    """
+    img = StudentPhotoSubmissionImage.query.get_or_404(image_id)
+
+    if current_user.role != 'admin':
+        is_assigned = ClassTeacherAssignment.query.filter_by(
+            class_id=img.submission.class_id,
+            teacher_id=current_user.id,
+            is_active=True
+        ).first()
+        if not is_assigned:
+            abort(403)
+
+    target_path = img.thumb_path if (img.thumb_path and os.path.exists(img.thumb_path)) else img.filepath
+    if not target_path or not os.path.exists(target_path):
+        target_path = get_or_create_thumbnail(img.filepath)
+
+    if not target_path or not os.path.exists(target_path):
+        abort(404)
+
+    base_dir = os.path.abspath(Config.UPLOAD_FOLDER)
+    requested_path = os.path.abspath(target_path)
+    if os.path.commonpath([base_dir, requested_path]) != base_dir:
+        abort(403)
+
+    mimetype = 'image/webp' if target_path.lower().endswith('.webp') else 'image/jpeg'
+    response = make_response(send_file(requested_path, mimetype=mimetype))
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['Cache-Control'] = 'private, max-age=3600'
+    return response
+

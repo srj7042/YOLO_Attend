@@ -96,7 +96,7 @@
 </div>
 
 <!-- Subject-Wise Attendance Breakdown Table -->
-<div class="card fu fu3" style="margin-bottom:24px;">
+<div id="subject-attendance" class="card fu fu3 section-anchor" style="margin-bottom:24px;">
   <div class="c-hd">
     <div>
       <div class="c-title">Subject-Wise Attendance</div>
@@ -152,7 +152,7 @@
 </div>
 
 <!-- Detailed Attendance Log History -->
-<div class="card fu fu4">
+<div id="attendance-history" class="card fu fu4 section-anchor">
   <div class="c-hd">
     <div>
       <div class="c-title">Attendance History Log</div>
@@ -311,6 +311,52 @@ document.addEventListener("DOMContentLoaded", function() {
     }
   });
   {% endif %}
+
+  // Scroll to section based on URL hash (e.g. #subject-attendance, #attendance-history)
+  function scrollToHashSection() {
+    const hash = (window.location.hash || '').replace('#', '');
+    if (hash === 'subject-attendance' || hash === 'attendance-history') {
+      const el = document.getElementById(hash);
+      if (el) {
+        setTimeout(function() {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          el.classList.add('section-highlight');
+          setTimeout(function() { el.classList.remove('section-highlight'); }, 2200);
+
+          // Update active sidebar nav item
+          document.querySelectorAll('.s-nav .nav-item').forEach(function(item) { item.classList.remove('active'); });
+          const navItem = document.getElementById('nav-' + hash);
+          if (navItem) navItem.classList.add('active');
+        }, 120);
+      }
+    }
+  }
+
+  scrollToHashSection();
+  window.addEventListener('hashchange', scrollToHashSection);
+
+  // Scroll spy to dynamically sync active link in sidebar as student scrolls
+  if ('IntersectionObserver' in window) {
+    const sections = ['subject-attendance', 'attendance-history'];
+    const observer = new IntersectionObserver(function(entries) {
+      entries.forEach(function(entry) {
+        if (entry.isIntersecting) {
+          const id = entry.target.id;
+          document.querySelectorAll('.s-nav .nav-item').forEach(function(item) { item.classList.remove('active'); });
+          const navItem = document.getElementById('nav-' + id);
+          if (navItem) navItem.classList.add('active');
+        }
+      });
+    }, {
+      rootMargin: '-70px 0px -60% 0px',
+      threshold: 0.1
+    });
+
+    sections.forEach(function(id) {
+      const target = document.getElementById(id);
+      if (target) observer.observe(target);
+    });
+  }
 });
 </script>
 {% endblock %}
