@@ -4,6 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{% block title %}SmartAttend{% endblock %}</title>
+<meta name="theme-color" content="#0F204C">
+<meta name="description" content="SmartAttend attendance and student management portal">
+<link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest') }}">
+<link rel="icon" href="{{ url_for('static', filename='icons/icon-192.svg') }}" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/icon-192.svg') }}">
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=Exo+2:wght@400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
@@ -232,7 +237,32 @@ tr:last-child td{border-bottom:none}tr:hover td{background:rgba(91,45,142,.04);c
 .fu{animation:fu .4s ease forwards;opacity:0}.fu1{animation-delay:.05s}.fu2{animation-delay:.1s}.fu3{animation-delay:.15s}.fu4{animation-delay:.2s}
 ::-webkit-scrollbar{width:4px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:rgba(91,45,142,.25);border-radius:2px}
 .divider{height:1px;background:var(--b0);margin:18px 0}
-@media(max-width:900px){.sidebar{transform:translateX(-100%)}.sidebar.open{transform:translateX(0)}.main{margin-left:0}.g2,.g3{grid-template-columns:1fr}.sg{grid-template-columns:1fr 1fr}}
+@media(max-width:900px){
+  .sidebar{transform:translateX(-100%);box-shadow:16px 0 40px rgba(0,0,0,.25)}
+  .sidebar.open{transform:translateX(0)}
+  .main{margin-left:0}
+  .topbar{height:62px;padding:0 14px;gap:10px}
+  .mobile-menu-btn{display:flex!important}
+  .search-container{width:auto;flex:1;min-width:0}
+  .search-input{padding-left:36px;font-size:12px}
+  .topbar-right{gap:4px}
+  .tb-info{display:none}
+  .tb-user{padding-left:4px;border-left:0}
+  .icon-btn{width:34px;height:34px}
+  .notif-popup{top:56px;right:10px;width:min(320px,calc(100vw - 20px))}
+  .page-body{padding:0 14px 28px}
+  .g2,.g3{grid-template-columns:1fr}
+  .sg{grid-template-columns:1fr 1fr;gap:10px}
+  .sc{padding:14px}
+  .sc-val{font-size:24px}
+  .card{padding:16px;border-radius:14px}
+  table{min-width:640px}
+}
+@media(max-width:480px){
+  .search-container{display:none}
+  .sg{grid-template-columns:1fr 1fr}
+  .sc-lbl{font-size:11px}
+}
 </style>
 {% block head %}{% endblock %}
 </head>
@@ -409,6 +439,7 @@ tr:last-child td{border-bottom:none}tr:hover td{background:rgba(91,45,142,.04);c
 <div class="main {% if not current_user.is_authenticated %}auth-main{% endif %}">
   {% if current_user.is_authenticated %}
   <header class="topbar">
+    <button class="icon-btn mobile-menu-btn" id="menu-btn" onclick="openMobileSidebar()" aria-label="Open navigation" style="display:none;"><i class="fas fa-bars"></i></button>
     <div class="search-container">
       <i class="fas fa-search"></i>
       <input type="text" class="search-input" id="globalSearchInput" placeholder="Search students, faculty, or classes..." autocomplete="off">
@@ -497,6 +528,11 @@ function toggleSidebar() {
   }
 }
 
+function openMobileSidebar() {
+  const sidebar = document.getElementById('sidebar');
+  if (sidebar) sidebar.classList.add('open');
+}
+
 // Notification Popup Logic
 function togglePopup(id) {
   const popup = document.getElementById(id);
@@ -534,6 +570,13 @@ if (localStorage.getItem('theme') === 'dark') {
   if(icon) icon.className = 'fas fa-sun';
 }
 
+// Keep the installable shell lightweight: only static app assets are cached.
+// Authenticated pages always continue to use the live Flask server.
+if ('serviceWorker' in navigator && (window.isSecureContext || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('{{ url_for('static', filename='sw.js') }}').catch(() => {});
+  });
+}
 // Student Sidebar Navigation & Smooth Section Scrolling
 function handleStudentNavScroll(e, sectionId) {
   const target = document.getElementById(sectionId);

@@ -1,0 +1,312 @@
+{% extends "base.html" %}
+{% block title %}Faculty Assignments Workspace — {{ dept.name }} — SmartAttend{% endblock %}
+
+{% block content %}
+<style>
+.page-header-box {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.tab-nav {
+  display: flex;
+  gap: 8px;
+  border-bottom: 2px solid var(--b0);
+  margin-bottom: 24px;
+}
+.tab-link {
+  padding: 12px 20px;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--t2);
+  text-decoration: none;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -2px;
+  transition: all 0.2s;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.tab-link:hover {
+  color: var(--brand);
+}
+.tab-link.active {
+  color: var(--brand);
+  border-bottom-color: var(--brand);
+}
+.assignments-card {
+  background: var(--bg1);
+  border: 1px solid var(--b0);
+  border-radius: 16px;
+  padding: 24px;
+  margin-bottom: 24px;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.02);
+}
+.assignment-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+  align-items: flex-end;
+}
+</style>
+
+<!-- Header -->
+<div class="page-header-box fu fu1">
+  <div>
+    <h1 style="font-family: var(--font-heading); font-size: 28px; font-weight: 800; color: var(--t0); margin-bottom: 4px;">
+      Faculty Assignment Workspace
+    </h1>
+    <p style="font-size: 14px; color: var(--t2);">
+      <i class="fas fa-network-wired" style="color: var(--brand); margin-right: 6px;"></i>
+      Manage Class Teacher & Subject Teaching responsibilities for {{ dept.name }}
+    </p>
+  </div>
+</div>
+
+<!-- Tabs -->
+<div class="tab-nav fu fu1">
+  <a href="{{ url_for('hod.assignments', tab='class-teacher', year=selected_year) }}" class="tab-link {% if active_tab == 'class-teacher' %}active{% endif %}">
+    <i class="fas fa-chalkboard-user"></i> Class Teacher Assignments ({{ class_assignments|length }})
+  </a>
+  <a href="{{ url_for('hod.assignments', tab='subject-teacher', year=selected_year) }}" class="tab-link {% if active_tab == 'subject-teacher' %}active{% endif %}">
+    <i class="fas fa-book-open"></i> Subject Faculty Assignments ({{ subject_assignments|length }})
+  </a>
+</div>
+
+{% if active_tab == 'class-teacher' %}
+<!-- ================= 1. CLASS TEACHER TAB ================= -->
+
+<!-- Quick Assignment Card -->
+<div class="assignments-card fu fu2">
+  <div class="c-hd">
+    <div>
+      <div class="c-title"><i class="fas fa-plus-circle" style="color: var(--brand); margin-right: 6px;"></i> Assign Class Teacher</div>
+      <div class="c-sub">Designate a department faculty member as the responsible mentor for a division</div>
+    </div>
+  </div>
+  <form method="POST" action="{{ url_for('hod.assign_class_teacher') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="assignment-form-grid">
+      <div class="fg" style="margin-bottom: 0;">
+        <label class="fl">Target Class / Division *</label>
+        <select name="class_id" class="fc" required>
+          <option value="">-- Select Class --</option>
+          {% for c in classes %}
+          <option value="{{ c.id }}">{{ c.full_name }} (Year {{ c.year or 'N/A' }})</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="fg" style="margin-bottom: 0;">
+        <label class="fl">Department Teacher *</label>
+        <select name="teacher_id" class="fc" required>
+          <option value="">-- Select Teacher --</option>
+          {% for fac in eligible_faculty %}
+          <option value="{{ fac.id }}">{{ fac.name }} (Emp ID: {{ fac.employee_id or 'N/A' }})</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="fg" style="margin-bottom: 0;">
+        <label class="fl">Academic Session</label>
+        <input type="text" name="academic_year" class="fc" placeholder="e.g. 2026-2027" value="2026-2027">
+      </div>
+
+      <div>
+        <button type="submit" class="btn bp" style="width: 100%; height: 42px; justify-content: center;">
+          <i class="fas fa-check"></i> Assign Class Teacher
+        </button>
+      </div>
+    </div>
+  </form>
+</div>
+
+<!-- Active Class Teacher Assignments Table -->
+<div class="assignments-card fu fu3">
+  <div class="c-hd">
+    <div>
+      <div class="c-title"><i class="fas fa-list-check" style="color: var(--brand); margin-right: 6px;"></i> Active Class Teacher Mappings</div>
+      <div class="c-sub">Current active instructors leading department divisions</div>
+    </div>
+  </div>
+
+  {% if class_assignments %}
+  <div style="overflow-x: auto;">
+    <table>
+      <thead>
+        <tr>
+          <th>Class / Division</th>
+          <th>Academic Year</th>
+          <th>Assigned Teacher</th>
+          <th>Session</th>
+          <th>Assigned Date</th>
+          <th style="text-align: right;">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for a in class_assignments %}
+        <tr>
+          <td>
+            <a href="{{ url_for('hod.class_detail', class_id=a.class_ref.id) }}" style="font-weight: 700; color: var(--brand); text-decoration: none;">
+              {{ a.class_ref.full_name }}
+            </a>
+          </td>
+          <td><span class="badge bagr">Year {{ a.class_ref.year }}</span></td>
+          <td>
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <div style="width: 26px; height: 26px; border-radius: 50%; background: var(--brand); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700;">
+                {{ a.teacher.get_initials() }}
+              </div>
+              <div>
+                <div style="font-weight: 600; color: var(--t0);">{{ a.teacher.name }}</div>
+                <div style="font-size: 11px; color: var(--t2);">Emp ID: {{ a.teacher.employee_id or 'N/A' }}</div>
+              </div>
+            </div>
+          </td>
+          <td><code>{{ a.academic_year or 'Current' }}</code></td>
+          <td>{{ a.assigned_at.strftime('%B %d, %Y') if a.assigned_at else '—' }}</td>
+          <td style="text-align: right;">
+            <form method="POST" action="{{ url_for('hod.deactivate_class_teacher', assignment_id=a.id) }}" style="margin: 0; display: inline;" onsubmit="return confirm('Remove {{ a.teacher.name|e }} as Class Teacher of {{ a.class_ref.full_name|e }}?');">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn bd btn-sm">
+                <i class="fas fa-user-xmark"></i> Unassign
+              </button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div style="text-align: center; padding: 40px 0; color: var(--t2);">
+    <i class="fas fa-chalkboard-user" style="font-size: 32px; margin-bottom: 10px; display: block; opacity: 0.5;"></i>
+    No active Class Teacher assignments registered. Use the form above to assign teachers to divisions.
+  </div>
+  {% endif %}
+</div>
+
+{% else %}
+<!-- ================= 2. SUBJECT TEACHER TAB ================= -->
+
+<!-- Quick Subject Assignment Card -->
+<div class="assignments-card fu fu2">
+  <div class="c-hd">
+    <div>
+      <div class="c-title"><i class="fas fa-plus-circle" style="color: var(--brand); margin-right: 6px;"></i> Assign Subject Instructor</div>
+      <div class="c-sub">Link a curriculum course to an instructor</div>
+    </div>
+  </div>
+  <form method="POST" action="{{ url_for('hod.assign_subject_teacher') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="assignment-form-grid">
+      <div class="fg" style="margin-bottom: 0;">
+        <label class="fl">Curriculum Subject *</label>
+        <select name="subject_id" class="fc" required>
+          <option value="">-- Select Subject --</option>
+          {% for s in subjects %}
+          <option value="{{ s.id }}">{{ s.name }} ({{ s.class_ref.full_name if s.class_ref else 'N/A' }})</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="fg" style="margin-bottom: 0;">
+        <label class="fl">Department Teacher *</label>
+        <select name="teacher_id" class="fc" required>
+          <option value="">-- Select Teacher --</option>
+          {% for fac in eligible_faculty %}
+          <option value="{{ fac.id }}">{{ fac.name }} (Emp ID: {{ fac.employee_id or 'N/A' }})</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="fg" style="margin-bottom: 0;">
+        <label class="fl">Academic Session</label>
+        <input type="text" name="academic_year" class="fc" placeholder="e.g. 2026-2027" value="2026-2027">
+      </div>
+
+      <div>
+        <button type="submit" class="btn bp" style="width: 100%; height: 42px; justify-content: center;">
+          <i class="fas fa-check"></i> Assign Instructor
+        </button>
+      </div>
+    </div>
+  </form>
+</div>
+
+<!-- Active Subject Teacher Assignments Table -->
+<div class="assignments-card fu fu3">
+  <div class="c-hd">
+    <div>
+      <div class="c-title"><i class="fas fa-list-check" style="color: var(--brand); margin-right: 6px;"></i> Active Subject Mappings</div>
+      <div class="c-sub">Current active instructors mapped to teach department subjects</div>
+    </div>
+  </div>
+
+  {% if subject_assignments %}
+  <div style="overflow-x: auto;">
+    <table>
+      <thead>
+        <tr>
+          <th>Subject Name & Code</th>
+          <th>Class / Division</th>
+          <th>Assigned Teacher</th>
+          <th>Session</th>
+          <th>Assigned Date</th>
+          <th style="text-align: right;">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for a in subject_assignments %}
+        <tr>
+          <td>
+            <div style="font-weight: 700; color: var(--t0);">{{ a.subject.name }}</div>
+            <div style="font-size: 11px; color: var(--t2);">Code: <code>{{ a.subject.code or 'N/A' }}</code></div>
+          </td>
+          <td>
+            {% if a.class_ref %}
+            <span class="badge bagr">{{ a.class_ref.full_name }}</span>
+            {% else %}
+            <span style="color: var(--t2);">—</span>
+            {% endif %}
+          </td>
+          <td>
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <div style="width: 26px; height: 26px; border-radius: 50%; background: var(--brand); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700;">
+                {{ a.teacher.get_initials() }}
+              </div>
+              <div>
+                <div style="font-weight: 600; color: var(--t0);">{{ a.teacher.name }}</div>
+                <div style="font-size: 11px; color: var(--t2);">Emp ID: {{ a.teacher.employee_id or 'N/A' }}</div>
+              </div>
+            </div>
+          </td>
+          <td><code>{{ a.academic_year or 'Current' }}</code></td>
+          <td>{{ a.assigned_at.strftime('%B %d, %Y') if a.assigned_at else '—' }}</td>
+          <td style="text-align: right;">
+            <form method="POST" action="{{ url_for('hod.deactivate_subject_teacher', assignment_id=a.id) }}" style="margin: 0; display: inline;" onsubmit="return confirm('Remove {{ a.teacher.name|e }} from teaching {{ a.subject.name|e }}?');">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn bd btn-sm">
+                <i class="fas fa-trash"></i> Unassign
+              </button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div style="text-align: center; padding: 40px 0; color: var(--t2);">
+    <i class="fas fa-book-open" style="font-size: 32px; margin-bottom: 10px; display: block; opacity: 0.5;"></i>
+    No active Subject Teacher assignments recorded yet. Use the form above to assign instructors.
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+{% endblock %}

@@ -167,11 +167,11 @@
 {% endfor %}
 
 <div class="fac-header fu fu3">
-  <div class="fac-title">Faculty Directory</div>
+  <div class="fac-title">Staff & Leadership Directory</div>
   <div style="display:flex;gap:12px;flex-wrap:wrap;">
     <button class="btn-add-dept" onclick="openAddDeptModal()"><i class="fas fa-plus"></i> Add Department</button>
     <button class="btn bs" style="border-radius:10px; padding: 12px 20px; font-family:var(--font-mono); font-weight:700;" onclick="openAddSubjectModal()"><i class="fas fa-book-bookmark" style="margin-right:6px;"></i> Add Subject</button>
-    <button class="btn bp" style="border-radius:10px; padding: 12px 24px; font-family:var(--font-mono); font-weight:700;" onclick="openModal('modal-add-teacher')"><i class="fas fa-user-plus" style="margin-right:6px;"></i> Add Faculty</button>
+    <button class="btn bp" style="border-radius:10px; padding: 12px 24px; font-family:var(--font-mono); font-weight:700;" onclick="openModal('modal-add-teacher')"><i class="fas fa-user-plus" style="margin-right:6px;"></i> Add Staff / Leader</button>
   </div>
 </div>
 
@@ -179,15 +179,30 @@
   {% if teachers and teachers|length > 0 %}
     {% for t in teachers if t.is_active_account %}
     <div class="fac-card" style="position:relative;">
-      <form action="{{ url_for('admin.remove_faculty', id=t.id) }}" method="POST" onsubmit="return confirm('Remove faculty status for {{ t.name }}? Account will be deactivated but data preserved.')">
+      <form action="{{ url_for('admin.remove_faculty', id=t.id) }}" method="POST" onsubmit="return confirm('Remove access for {{ t.name }}? Account will be deactivated but data preserved.')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit" class="btn-card-del"><i class="fas fa-trash-can"></i></button>
       </form>
-      <div class="fac-img" style="background:var(--brand); color:#fff; font-size:22px; font-weight:700; display:flex; align-items:center; justify-content:center; border-radius:14px;">
+      <div class="fac-img" style="background:var(--brand); color:#fff; font-size:20px; font-weight:700; display:flex; align-items:center; justify-content:center; border-radius:14px;">
         {{ t.name[:2]|upper }}
       </div>
       <div class="fac-info">
-        <div class="fac-name">{{ t.name }}</div>
-        <div class="fac-role">{{ t.department }}</div>
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
+          <div class="fac-name" style="margin-bottom:2px;">{{ t.name }}</div>
+          {% if t.role == 'director' %}
+            <span class="badge bar" style="font-size:10px; flex-shrink:0;"><i class="fas fa-user-tie"></i> Director</span>
+          {% elif t.role == 'hod' %}
+            <span class="badge bay" style="font-size:10px; flex-shrink:0;"><i class="fas fa-building-user"></i> HOD</span>
+          {% else %}
+            <span class="badge bagr" style="font-size:10px; flex-shrink:0;"><i class="fas fa-chalkboard-user"></i> Faculty</span>
+          {% endif %}
+        </div>
+        <div class="fac-role" style="font-size:12px; font-weight:600; color:var(--brand);">
+          {{ t.display_designation }} &bull; {{ t.department or 'Institution-wide' }}
+        </div>
+        <div style="font-size:11px; color:var(--t2); font-family:var(--font-mono); margin: 3px 0;">
+          ID: <strong>{{ t.employee_id or 'N/A' }}</strong>
+        </div>
         {% for s in t.subjects %}
         <div class="fac-subj"><i class="fas fa-book" style="width:16px;color:var(--t2);text-align:center;"></i> {{ s.name }}</div>
         {% endfor %}
@@ -197,13 +212,13 @@
     {% else %}
     <div style="grid-column:1/-1; text-align:center; padding:48px 0; color:var(--t2);">
       <i class="fas fa-user-slash" style="font-size:32px; display:block; margin-bottom:12px; opacity:0.3;"></i>
-      No approved faculty yet. Teachers appear here once admin approves them.
+      No approved staff yet. Accounts appear here once approved or created.
     </div>
     {% endfor %}
   {% else %}
   <div style="grid-column:1/-1; text-align:center; padding:48px 0; color:var(--t2);">
     <i class="fas fa-user-slash" style="font-size:32px; display:block; margin-bottom:12px; opacity:0.3;"></i>
-    No faculty registered yet. Teachers will appear here once they sign up and are approved.
+    No staff registered yet. Click 'Add Staff / Leader' to create accounts.
   </div>
   {% endif %}
 </div>
@@ -300,22 +315,61 @@
   </div>
 </div>
 
-<!-- Teacher add modal -->
+<!-- Staff & Leadership add modal -->
 <div class="mbg" id="modal-add-teacher">
-  <div class="modal" style="border-radius:18px;">
-    <div class="m-title" style="font-family:var(--font-heading)">Add Faculty Account <button onclick="closeModal('modal-add-teacher')" class="bico" style="width:28px;height:28px;font-size:11px"><i class="fas fa-xmark"></i></button></div>
-    <form method="POST">
+  <div class="modal" style="border-radius:18px; max-width:540px; width:95%;">
+    <div class="m-title" style="font-family:var(--font-heading)">
+      <span id="modalAddTitle">Add Staff & Leadership Account</span>
+      <button onclick="closeModal('modal-add-teacher')" class="bico" style="width:28px;height:28px;font-size:11px"><i class="fas fa-xmark"></i></button>
+    </div>
+    <form method="POST" action="{{ url_for('admin.staff_log') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <!-- Profession / Role Dropdown -->
+      <div class="fg">
+        <label class="fl" style="font-family:var(--font-heading)">Role / Profession *</label>
+        <select name="role" id="adminStaffRole" class="fc" required onchange="onAdminRoleChange(this.value)">
+          <option value="teacher" selected>Faculty / Teacher</option>
+          <option value="hod">Head of Department (HOD)</option>
+          <option value="director">Director (Campus Leadership)</option>
+        </select>
+        <small id="roleDescText" style="font-size:11px; color:var(--t2); margin-top:4px; display:block;">
+          Assign classes, subjects, and manage daily student attendance.
+        </small>
+      </div>
+
       <div class="g2">
-        <div class="fg"><label class="fl" style="font-family:var(--font-heading)">Full Name</label><input name="name" class="fc" placeholder="Prof. Arjun Mehta" required></div>
-        <div class="fg"><label class="fl" style="font-family:var(--font-heading)">Employee ID</label><input name="employee_id" class="fc" placeholder="TCH003"></div>
+        <div class="fg"><label class="fl" style="font-family:var(--font-heading)">Full Name *</label><input name="name" class="fc" placeholder="e.g. Dr. Rajesh Sharma" required></div>
+        <div class="fg"><label class="fl" style="font-family:var(--font-heading)">Employee ID</label><input name="employee_id" id="adminEmpId" class="fc" placeholder="e.g. TCH001"></div>
       </div>
       <div class="g2">
-        <div class="fg"><label class="fl" style="font-family:var(--font-heading)">Username</label><input name="username" class="fc" placeholder="teacher3" required></div>
-        <div class="fg"><label class="fl" style="font-family:var(--font-heading)">Password</label><input name="password" type="password" class="fc" placeholder="Set password" required></div>
+        <div class="fg"><label class="fl" style="font-family:var(--font-heading)">Username *</label><input name="username" class="fc" placeholder="e.g. rajesh_sharma" required></div>
+        <div class="fg"><label class="fl" style="font-family:var(--font-heading)">Password *</label><input name="password" type="password" class="fc" placeholder="Set secure password" required></div>
       </div>
-      <div class="fg"><label class="fl" style="font-family:var(--font-heading)">Email</label><input name="email" type="email" class="fc" placeholder="prof@college.edu"></div>
-      <div class="fg"><label class="fl" style="font-family:var(--font-heading)">Department</label><input name="department" class="fc" placeholder="Computer Science"></div>
-      <button type="submit" class="btn bp" style="width:100%;justify-content:center;font-family:var(--font-mono)"><i class="fas fa-user-plus"></i> Create Teacher Account</button>
+      <div class="fg"><label class="fl" style="font-family:var(--font-heading)">Email Address</label><input name="email" type="email" class="fc" placeholder="prof@college.edu"></div>
+      
+      <!-- Department Dropdown with 1-to-1 HOD constraint -->
+      <div class="fg" id="adminDeptGroup">
+        <label class="fl" style="font-family:var(--font-heading)" id="adminDeptLabel">Department *</label>
+        <select name="department" id="adminDeptSelect" class="fc" required>
+          <option value="">-- Choose Academic Department --</option>
+          {% for d in departments %}
+            {% set existing_hod = d.current_hod %}
+            <option value="{{ d.name }}" 
+                    data-has-hod="{{ 'true' if existing_hod else 'false' }}"
+                    data-hod-name="{{ existing_hod.name if existing_hod else '' }}">
+              {{ d.name }} ({{ d.code }}){% if existing_hod %} — [HOD: {{ existing_hod.name }} (Occupied)]{% endif %}
+            </option>
+          {% endfor %}
+        </select>
+        <small id="adminDeptHelp" style="font-size:11px; color:var(--t2); margin-top:4px; display:block;">
+          Select academic department.
+        </small>
+      </div>
+
+      <button type="submit" id="adminSubmitBtn" class="btn bp" style="width:100%;justify-content:center;font-family:var(--font-mono);margin-top:10px;">
+        <i class="fas fa-user-plus"></i> Create Account
+      </button>
     </form>
   </div>
 </div>
@@ -558,5 +612,56 @@ document.getElementById('addDeptModalOverlay').addEventListener('click', functio
 document.getElementById('addSubjectModalOverlay').addEventListener('click', function(e) {
   if(e.target === this) closeAddSubjectModal();
 });
+
+// Dynamic role handler for Admin Staff Creation Modal
+function onAdminRoleChange(role) {
+  const deptGroup = document.getElementById('adminDeptGroup');
+  const deptSelect = document.getElementById('adminDeptSelect');
+  const deptHelp = document.getElementById('adminDeptHelp');
+  const empIdInput = document.getElementById('adminEmpId');
+  const roleDesc = document.getElementById('roleDescText');
+  const submitBtn = document.getElementById('adminSubmitBtn');
+
+  if (role === 'director') {
+    deptGroup.style.display = 'none';
+    deptSelect.removeAttribute('required');
+    deptSelect.value = '';
+    roleDesc.textContent = 'Institution-wide governance and oversight across all academic departments.';
+    empIdInput.placeholder = 'e.g. DIR001';
+    submitBtn.innerHTML = '<i class="fas fa-user-tie"></i> Create Director Account';
+  } else if (role === 'hod') {
+    deptGroup.style.display = 'block';
+    deptSelect.setAttribute('required', 'required');
+    roleDesc.textContent = 'Department Head with exclusive authority over classes, divisions, subjects, faculty and student verifications.';
+    deptHelp.innerHTML = '<strong style="color:var(--accent);">Strict 1-to-1 Rule:</strong> An HOD can be assigned to only ONE department, and other HODs cannot access that department.';
+    empIdInput.placeholder = 'e.g. HOD001';
+    submitBtn.innerHTML = '<i class="fas fa-building-user"></i> Create HOD Account';
+
+    // Disable occupied departments for HOD selection
+    Array.from(deptSelect.options).forEach(opt => {
+      if (opt.getAttribute('data-has-hod') === 'true') {
+        opt.disabled = true;
+        opt.textContent = opt.value + ' — [OCCUPIED: HOD ' + opt.getAttribute('data-hod-name') + ']';
+      } else {
+        opt.disabled = false;
+      }
+    });
+  } else {
+    deptGroup.style.display = 'block';
+    deptSelect.removeAttribute('required');
+    roleDesc.textContent = 'Assign classes, subjects, and manage daily student attendance.';
+    deptHelp.textContent = 'Select department for this faculty member.';
+    empIdInput.placeholder = 'e.g. TCH001';
+    submitBtn.innerHTML = '<i class="fas fa-chalkboard-user"></i> Create Faculty Account';
+
+    // Enable all departments for teachers
+    Array.from(deptSelect.options).forEach(opt => {
+      opt.disabled = false;
+      if (opt.value) {
+        opt.textContent = opt.value;
+      }
+    });
+  }
+}
 </script>
 {% endblock %}

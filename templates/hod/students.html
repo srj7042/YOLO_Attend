@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% block title %}Department Students Directory — {{ dept.name }} — SmartAttend{% endblock %}
+
+{% block content %}
+<style>
+.page-header-box {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.filters-bar {
+  background: var(--bg1);
+  border: 1px solid var(--b0);
+  border-radius: 14px;
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
+}
+.students-table-card {
+  background: var(--bg1);
+  border: 1px solid var(--b0);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.02);
+}
+</style>
+
+<!-- Header -->
+<div class="page-header-box fu fu1">
+  <div>
+    <h1 style="font-family: var(--font-heading); font-size: 28px; font-weight: 800; color: var(--t0); margin-bottom: 4px;">
+      Department Students Directory
+    </h1>
+    <p style="font-size: 14px; color: var(--t2);">
+      <i class="fas fa-user-graduate" style="color: var(--brand); margin-right: 6px;"></i>
+      Department of {{ dept.name }} &bull; <strong>{{ total_count }}</strong> enrolled student{% if total_count != 1 %}s{% endif %}
+    </p>
+  </div>
+</div>
+
+<!-- Filters Bar -->
+<div class="filters-bar fu fu2">
+  <form method="GET" action="{{ url_for('hod.students') }}" style="display: flex; align-items: center; justify-content: space-between; width: 100%; flex-wrap: wrap; gap: 12px;">
+    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+      <input type="text" name="q" value="{{ search_query }}" placeholder="Search name, roll, reg no..." class="fc" style="width: 220px; padding: 8px 12px; font-size: 13px;">
+
+      <!-- Academic Year -->
+      <select name="year" class="fc" style="width: 140px; padding: 8px 12px; font-size: 13px;" onchange="this.form.submit()">
+        <option value="">All Years</option>
+        {% for y in available_years %}
+        <option value="{{ y }}" {% if selected_year == y %}selected{% endif %}>Year {{ y }}</option>
+        {% endfor %}
+      </select>
+
+      <!-- Class / Division -->
+      <select name="class_id" class="fc" style="width: 170px; padding: 8px 12px; font-size: 13px;" onchange="this.form.submit()">
+        <option value="">All Divisions</option>
+        {% for c in classes %}
+        <option value="{{ c.id }}" {% if selected_class_id == c.id %}selected{% endif %}>{{ c.full_name }}</option>
+        {% endfor %}
+      </select>
+
+      <!-- AI Training Status -->
+      <select name="status" class="fc" style="width: 150px; padding: 8px 12px; font-size: 13px;" onchange="this.form.submit()">
+        <option value="">All AI Statuses</option>
+        <option value="Trained" {% if selected_status == 'Trained' %}selected{% endif %}>Trained</option>
+        <option value="Training" {% if selected_status == 'Training' %}selected{% endif %}>Training</option>
+        <option value="Not Trained" {% if selected_status == 'Not Trained' %}selected{% endif %}>Not Trained</option>
+      </select>
+
+      <button type="submit" class="btn bp btn-sm"><i class="fas fa-search"></i> Search</button>
+    </div>
+
+    <div>
+      {% if search_query or selected_year or selected_class_id or selected_status %}
+      <a href="{{ url_for('hod.students') }}" class="btn bs btn-sm">
+        <i class="fas fa-rotate-left"></i> Reset
+      </a>
+      {% endif %}
+    </div>
+  </form>
+</div>
+
+<!-- Students Table Card -->
+<div class="students-table-card fu fu3">
+  {% if students %}
+  <div style="overflow-x: auto;">
+    <table>
+      <thead>
+        <tr>
+          <th>Roll No</th>
+          <th>Student Information</th>
+          <th>Registration ID</th>
+          <th>Class & Division</th>
+          <th>Contact</th>
+          <th>AI Facial Biometrics</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in students %}
+        <tr>
+          <td><strong style="font-family: var(--font-mono); font-size: 14px;">{{ s.roll_number or '—' }}</strong></td>
+          <td>
+            <div style="display: flex; align-items: center; gap: 10px;">
+              {% if s.primary_photo_url %}
+              <img src="{{ s.primary_photo_url }}" alt="{{ s.name }}" style="width: 36px; height: 36px; border-radius: 50%; object-fit: cover; border: 1px solid var(--b0);">
+              {% else %}
+              <div style="width: 36px; height: 36px; border-radius: 50%; background: rgba(15,32,76,0.1); color: var(--brand); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700;">
+                {{ s.name[:2].upper() if s.name else 'ST' }}
+              </div>
+              {% endif %}
+              <div>
+                <div style="font-weight: 700; color: var(--t0);">{{ s.name }}</div>
+                <div style="font-size: 11px; color: var(--t2);">{{ s.branch or dept.code }}</div>
+              </div>
+            </div>
+          </td>
+          <td><code>{{ s.registration_number or s.student_id or 'N/A' }}</code></td>
+          <td>
+            {% if s.class_ref %}
+            <a href="{{ url_for('hod.class_detail', class_id=s.class_ref.id) }}" style="text-decoration: none; color: var(--brand); font-weight: 600;">
+              {{ s.class_ref.full_name }}
+            </a>
+            <div style="font-size: 11px; color: var(--t2);">Year {{ s.class_ref.year }}</div>
+            {% else %}
+            <span style="color: var(--t2);">Unassigned</span>
+            {% endif %}
+          </td>
+          <td>
+            <div style="font-size: 12.5px; color: var(--t0);">{{ s.email or 'No email' }}</div>
+            <div style="font-size: 11px; color: var(--t2);">{{ s.phone or '' }}</div>
+          </td>
+          <td>
+            {% if s.status_label == 'Trained' %}
+            <span class="badge bag"><i class="fas fa-circle-check"></i> Trained</span>
+            {% elif s.status_label == 'Training' %}
+            <span class="badge bay"><i class="fas fa-spinner fa-spin"></i> In Training</span>
+            {% else %}
+            <span class="badge bar"><i class="fas fa-circle-xmark"></i> Not Trained</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Pagination -->
+  {% if pagination and pagination.pages > 1 %}
+  <div style="display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-top: 1px solid var(--b0);">
+    <div style="font-size: 12.5px; color: var(--t2);">
+      Showing page {{ pagination.page }} of {{ pagination.pages }} ({{ total_count }} total students)
+    </div>
+    <div style="display: flex; gap: 6px;">
+      {% if pagination.has_prev %}
+      <a href="{{ url_for('hod.students', page=pagination.prev_num, q=search_query, year=selected_year, class_id=selected_class_id, status=selected_status) }}" class="btn bs btn-sm">
+        <i class="fas fa-chevron-left"></i> Prev
+      </a>
+      {% endif %}
+      {% if pagination.has_next %}
+      <a href="{{ url_for('hod.students', page=pagination.next_num, q=search_query, year=selected_year, class_id=selected_class_id, status=selected_status) }}" class="btn bs btn-sm">
+        Next <i class="fas fa-chevron-right"></i>
+      </a>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% else %}
+  <div style="text-align: center; padding: 50px 20px; color: var(--t2);">
+    <i class="fas fa-users-slash" style="font-size: 32px; margin-bottom: 12px; display: block; opacity: 0.5;"></i>
+    No enrolled students found matching the selected filters in {{ dept.name }}.
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

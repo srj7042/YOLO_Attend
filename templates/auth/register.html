@@ -288,8 +288,8 @@ body {
       <div class="brand-name">SmartAttend</div>
     </div>
     
-    <div class="hero-title">Elevate<br>Campus<br>Administration</div>
-    <div class="hero-subtitle">Create an Admin account to oversee attendance, manage classes, and access powerful analytics.</div>
+    <div class="hero-title">Academic<br>Leadership<br>& Faculty</div>
+    <div class="hero-subtitle">Register your account to manage academic departments, oversee curriculum, and monitor smart biometric attendance.</div>
     
     <div class="footer-text">
       © 2024 SMARTATTEND AI. PRECISION IN EDUCATION.
@@ -298,56 +298,147 @@ body {
 
   <div class="login-right">
     <div class="form-container">
-      <div class="login-title">Create Admin Account</div>
-      <div class="login-sub">Register to manage your institution's attendance.</div>
+      <div class="login-title">Create Account</div>
+      <div class="login-sub">Register as Faculty, Head of Department (HOD), or Director.</div>
 
       {% with messages = get_flashed_messages(with_categories=true) %}
       {% for cat, msg in messages %}
-      <div class="al al-err" style="margin-bottom:20px; background:#FEECEB; color:#E74C3C; padding:12px; border-radius:8px; font-size:13px;"><i class="fas fa-circle-xmark" style="margin-right:6px"></i>{{ msg }}</div>
+      <div class="al {{ 'al-ok' if cat == 'success' else 'al-err' }}" style="margin-bottom:20px; padding:12px; border-radius:8px; font-size:13px;">
+        <i class="fas {{ 'fa-circle-check' if cat == 'success' else 'fa-circle-xmark' }}" style="margin-right:6px"></i>{{ msg }}
+      </div>
       {% endfor %}{% endwith %}
 
       <form method="POST" action="">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <!-- Role / Profession Dropdown -->
         <div class="input-group">
-          <div class="input-label">Full Name</div>
+          <div class="input-label">Profession / Role *</div>
+          <div class="input-wrap">
+            <i class="input-ico fas fa-id-badge"></i>
+            <select name="role" id="regRoleSelect" class="fc" required onchange="onRegisterRoleChange(this.value)" style="padding-left:42px;">
+              <option value="teacher" selected>Faculty / Teacher</option>
+              <option value="hod">Head of Department (HOD)</option>
+              <option value="director">Director</option>
+            </select>
+          </div>
+          <small id="regRoleHelp" style="font-size:11px; color:var(--text-muted); margin-top:4px; display:block;">
+            Access classes, manage subjects, and take attendance.
+          </small>
+        </div>
+
+        <div class="input-group">
+          <div class="input-label">Full Name *</div>
           <div class="input-wrap">
             <i class="input-ico fas fa-id-card"></i>
-            <input type="text" name="name" class="fc" placeholder="e.g. Priyanshi Sharma" required>
+            <input type="text" name="name" class="fc" placeholder="e.g. Dr. Priyanshi Sharma" required style="padding-left:42px;">
           </div>
         </div>
 
         <div class="input-group">
-          <div class="input-label">Username</div>
+          <div class="input-label">Username *</div>
           <div class="input-wrap">
             <i class="input-ico fas fa-user"></i>
-            <input type="text" name="username" class="fc" placeholder="e.g. admin_ps" required>
+            <input type="text" name="username" class="fc" placeholder="e.g. p_sharma" required style="padding-left:42px;">
           </div>
         </div>
 
         <div class="input-group">
-          <div class="input-label">Email Address</div>
+          <div class="input-label">Email Address *</div>
           <div class="input-wrap">
             <i class="input-ico fas fa-envelope"></i>
-            <input type="email" name="email" class="fc" placeholder="admin@institute.edu" required>
+            <input type="email" name="email" class="fc" placeholder="sharma@institute.edu" required style="padding-left:42px;">
           </div>
+        </div>
+
+        <!-- Department Dropdown with 1-to-1 HOD constraint -->
+        <div class="input-group" id="regDeptGroup">
+          <div class="input-label" id="regDeptLabel">Academic Department *</div>
+          <div class="input-wrap">
+            <i class="input-ico fas fa-building"></i>
+            <select name="department" id="regDeptSelect" class="fc" required style="padding-left:42px;">
+              <option value="">-- Choose Your Department --</option>
+              {% for d in departments %}
+                {% set existing_hod = d.current_hod %}
+                <option value="{{ d.name }}"
+                        data-has-hod="{{ 'true' if existing_hod else 'false' }}"
+                        data-hod-name="{{ existing_hod.name if existing_hod else '' }}">
+                  {{ d.name }} ({{ d.code }}){% if existing_hod %} — [HOD Occupied: {{ existing_hod.name }}]{% endif %}
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+          <small id="regDeptHelp" style="font-size:11px; color:var(--text-muted); margin-top:4px; display:block;">
+            Select your academic department.
+          </small>
         </div>
         
         <div class="input-group">
-          <div class="input-label">Password</div>
+          <div class="input-label">Password *</div>
           <div class="input-wrap">
             <i class="input-ico fas fa-lock"></i>
-            <input type="password" name="password" class="fc" placeholder="••••••••" required>
+            <input type="password" name="password" class="fc" placeholder="••••••••" required style="padding-left:42px;">
           </div>
         </div>
         
-        <button type="submit" class="btn-submit">
+        <button type="submit" class="btn-submit" id="regSubmitBtn">
           Create Account <i class="fas fa-check-circle" style="margin-left:4px"></i>
         </button>
       </form>
 
       <div class="signup-link">
-        Already have an account? <a href="{{ url_for('auth.login') }}">Sign In As Admin</a>
+        Already have an account? <a href="{{ url_for('auth.login') }}">Sign In</a>
       </div>
     </div>
   </div>
 </div>
+
+<script>
+function onRegisterRoleChange(role) {
+  const deptGroup = document.getElementById('regDeptGroup');
+  const deptSelect = document.getElementById('regDeptSelect');
+  const deptHelp = document.getElementById('regDeptHelp');
+  const roleHelp = document.getElementById('regRoleHelp');
+  const submitBtn = document.getElementById('regSubmitBtn');
+
+  if (role === 'director') {
+    deptGroup.style.display = 'none';
+    deptSelect.removeAttribute('required');
+    deptSelect.value = '';
+    roleHelp.textContent = 'Institution-wide governance and oversight across all academic departments.';
+    submitBtn.innerHTML = 'Register as Director <i class="fas fa-arrow-right" style="margin-left:4px"></i>';
+  } else if (role === 'hod') {
+    deptGroup.style.display = 'block';
+    deptSelect.setAttribute('required', 'required');
+    roleHelp.textContent = 'Department Head with authority over departmental classes, faculty and students.';
+    deptHelp.innerHTML = '<strong style="color:var(--primary);">Strict 1-to-1 Rule:</strong> An HOD can be assigned to only ONE department, and other HODs cannot access that department.';
+    submitBtn.innerHTML = 'Register as HOD <i class="fas fa-arrow-right" style="margin-left:4px"></i>';
+
+    // Disable occupied departments
+    Array.from(deptSelect.options).forEach(opt => {
+      if (opt.getAttribute('data-has-hod') === 'true') {
+        opt.disabled = true;
+        opt.textContent = opt.value + ' — [HOD OCCUPIED: ' + opt.getAttribute('data-hod-name') + ']';
+      } else {
+        opt.disabled = false;
+      }
+    });
+  } else {
+    deptGroup.style.display = 'block';
+    deptSelect.removeAttribute('required');
+    roleHelp.textContent = 'Access classes, manage subjects, and take attendance.';
+    deptHelp.textContent = 'Select department for this faculty member.';
+    submitBtn.innerHTML = 'Register as Faculty <i class="fas fa-arrow-right" style="margin-left:4px"></i>';
+
+    // Enable all departments for teachers
+    Array.from(deptSelect.options).forEach(opt => {
+      opt.disabled = false;
+      if (opt.value) {
+        opt.textContent = opt.value;
+      }
+    });
+  }
+}
+</script>
 {% endblock %}
+

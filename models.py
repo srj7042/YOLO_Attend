@@ -139,6 +139,27 @@ class Department(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     classes = db.relationship('Class', backref='department', lazy=True, cascade="all, delete-orphan")
 
+    @property
+    def current_hod(self):
+        hod = User.query.filter(
+            User.role == 'hod',
+            User.is_active_account == True,
+            db.or_(
+                db.func.lower(User.department) == self.name.lower(),
+                db.func.lower(User.department) == self.code.lower()
+            )
+        ).first()
+        if not hod:
+            hod = User.query.filter(
+                User.role == 'hod',
+                User.is_active_account == True,
+                db.or_(
+                    db.func.lower(self.name).like('%' + db.func.lower(User.department) + '%'),
+                    db.func.lower(User.department).like('%' + db.func.lower(self.code) + '%')
+                )
+            ).first()
+        return hod
+
 
 class Class(db.Model):
     __tablename__ = 'classes'
@@ -226,7 +247,7 @@ class ClassTeacherAssignment(db.Model):
     assigned_by_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     ended_at = db.Column(db.DateTime, nullable=True)
 
-    teacher = db.relationship('User', foreign_keys=[teacher_id], backref='class_teacher_assignments')
+    teacher = db.relationship('User', foreign_keys=[teacher_id], backref=db.backref('class_teacher_assignments', cascade='all, delete-orphan'))
     assigned_by = db.relationship('User', foreign_keys=[assigned_by_id])
 
     __table_args__ = (
@@ -247,7 +268,7 @@ class SubjectTeacherAssignment(db.Model):
     assigned_by_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     ended_at = db.Column(db.DateTime, nullable=True)
 
-    teacher = db.relationship('User', foreign_keys=[teacher_id], backref='subject_teacher_assignments')
+    teacher = db.relationship('User', foreign_keys=[teacher_id], backref=db.backref('subject_teacher_assignments', cascade='all, delete-orphan'))
     assigned_by = db.relationship('User', foreign_keys=[assigned_by_id])
 
     __table_args__ = (

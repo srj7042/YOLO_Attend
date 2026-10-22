@@ -14,3 +14,10 @@ uploads/
 instance/
 *.db
 iii.jpg
+
+# Android Build & Gradle Artifacts
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.class

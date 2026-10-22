@@ -33,6 +33,10 @@ def get_hod_department(user):
                     func.lower(Department.code) == dept_name.lower()
                 )
             ).first()
+            if not dept:
+                dept = Department.query.filter(
+                    func.lower(Department.name).like(f"%{dept_name.lower()}%")
+                ).first()
             if dept:
                 return dept
         return Department.query.order_by(Department.id.asc()).first()
@@ -40,12 +44,17 @@ def get_hod_department(user):
     if user_role == 'hod':
         if not dept_name:
             return None
-        return Department.query.filter(
+        dept = Department.query.filter(
             or_(
                 func.lower(Department.name) == dept_name.lower(),
                 func.lower(Department.code) == dept_name.lower()
             )
         ).first()
+        if not dept:
+            dept = Department.query.filter(
+                func.lower(Department.name).like(f"%{dept_name.lower()}%")
+            ).first()
+        return dept
 
     return None
 
@@ -543,3 +552,115 @@ def search_students_scoped(dept_id, query_str=None, academic_year=None, class_id
     total_count = q.count()
     pagination = q.paginate(page=page, per_page=per_page, error_out=False)
     return pagination, total_count
+
+def get_department_hod(dept):
+    """Returns the active HOD user assigned to this department, if any."""
+    if not dept:
+        return None
+    dept_obj = None
+    if isinstance(dept, int):
+        dept_obj = Department.query.get(dept)
+    elif isinstance(dept, str):
+        dept_clean = dept.strip()
+        dept_obj = Department.query.filter(
+            or_(
+                func.lower(Department.name) == dept_clean.lower(),
+                func.lower(Department.code) == dept_clean.lower()
+            )
+        ).first()
+    elif hasattr(dept, 'id'):
+        dept_obj = dept
+
+    if not dept_obj:
+        return None
+
+    return User.query.filter(
+        User.role == 'hod',
+        User.is_active_account == True,
+        or_(
+            func.lower(User.department) == dept_obj.name.lower(),
+            func.lower(User.department) == dept_obj.code.lower()
+        )
+    ).first()
+
+def get_assigned_hod_departments():
+    """
+    Returns a dictionary mapping dept.id and normalized names/codes
+    to the active HOD User object assigned to that department.
+    """
+    hods = User.query.filter(User.role == 'hod', User.is_active_account == True).all()
+    assigned = {}
+    for h in hods:
+        if not h.department:
+            continue
+        dept = Department.query.filter(
+            or_(
+                func.lower(Department.name) == h.department.strip().lower(),
+                func.lower(Department.code) == h.department.strip().lower()
+            )
+        ).first()
+        if dept:
+            assigned[dept.id] = h
+            assigned[dept.name.lower()] = h
+            assigned[dept.code.lower()] = h
+    return assigned
+
+def validate_hod_department_assignment(dept_identifier, exclude_user_id=None):
+    """
+    Validates that:
+    1. A department identifier is provided.
+    2. The department exists in the database.
+    3. Exactly one HOD rule: No other active HOD is currently assigned to this department.
+    Returns: (is_valid, error_message, department_obj)
+    """
+    if not dept_identifier:
+        return False, "Department selection is mandatory for HOD accounts.", None
+
+    dept_obj = None
+    if isinstance(dept_identifier, int) or (isinstance(dept_identifier, str) and dept_identifier.isdigit()):
+        dept_obj = Department.query.get(int(dept_identifier))
+    if not dept_obj and isinstance(dept_identifier, str):
+        dept_clean = dept_identifier.strip()
+        dept_obj = Department.query.filter(
+            or_(
+                func.lower(Department.name) == dept_clean.lower(),
+                func.lower(Department.code) == dept_clean.lower()
+            )
+        ).first()
+
+        # Fallback partial matching (e.g. 'Mechanical' -> 'Mechanical Engineering')
+        if not dept_obj:
+            dept_obj = Department.query.filter(
+                func.lower(Department.name).like(f"%{dept_clean.lower()}%")
+            ).first()
+
+        # Fallback normalized matching (e.g. 'datacscience' -> 'Data Science')
+        if not dept_obj:
+            clean_norm = dept_clean.lower().replace(' ', '').replace('datac', 'data').replace('engineering', '')
+            for d in Department.query.all():
+                d_norm = d.name.lower().replace(' ', '').replace('engineering', '')
+                d_code = d.code.lower()
+                if (clean_norm and (clean_norm in d_norm or d_norm in clean_norm)) or clean_norm == d_code:
+                    dept_obj = d
+                    break
+
+    if not dept_obj:
+        return False, f"Department '{dept_identifier}' does not exist.", None
+
+    # Check for existing active HOD
+    q = User.query.filter(
+        User.role == 'hod',
+        User.is_active_account == True,
+        or_(
+            func.lower(User.department) == dept_obj.name.lower(),
+            func.lower(User.department) == dept_obj.code.lower()
+        )
+    )
+    if exclude_user_id:
+        q = q.filter(User.id != exclude_user_id)
+
+    existing_hod = q.first()
+    if existing_hod:
+        return False, f"Department '{dept_obj.name}' is already assigned to HOD '{existing_hod.name}'. Each department can only have one HOD.", dept_obj
+
+    return True, None, dept_obj

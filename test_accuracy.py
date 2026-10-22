@@ -4,7 +4,7 @@ import time
 import cv2
 from ai.detector import _get_yolo_model, detect_and_encode_faces, validate_image_quality, enhance_image_quality
 
-def test_image_accuracy(image_path, output_dir="test_output"):
+def run_image_accuracy(image_path, output_dir="test_output"):
     """
     Test YOLO detection, blur sharpening, and face encoding accuracy on a test image.
     Saves visual bounding boxes and extracted face crops.
@@ -95,7 +95,7 @@ def test_image_accuracy(image_path, output_dir="test_output"):
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] != "path/to/classroom_photo.jpg":
-        test_image_accuracy(sys.argv[1])
+        run_image_accuracy(sys.argv[1])
     else:
         # Search for any sample image in the current directory or uploads folder
         sample_images = [f for f in os.listdir('.') if f.lower().endswith(('.jpg', '.jpeg', '.png'))]
@@ -104,7 +104,7 @@ if __name__ == "__main__":
 
         if sample_images:
             print(f"No image path specified. Auto-testing using found sample image: '{sample_images[0]}'")
-            test_image_accuracy(sample_images[0])
+            run_image_accuracy(sample_images[0])
         else:
             print("\n[!] Please specify the actual path to your photo file.")
             print("Example usage:")
