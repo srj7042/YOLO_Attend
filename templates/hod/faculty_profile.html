@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{% block title %}{{ faculty.name }} — Faculty Profile — SmartAttend{% endblock %}
+
+{% block content %}
+<div style="margin-bottom: 20px;" class="fu fu1">
+  <a href="{{ url_for('hod.faculty') }}" style="color: var(--brand); text-decoration: none; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; margin-bottom: 12px;">
+    <i class="fas fa-arrow-left"></i> Back to Faculty Directory
+  </a>
+</div>
+
+<!-- Profile Card -->
+<div class="card fu fu1" style="margin-bottom: 24px; padding: 28px;">
+  <div style="display: flex; gap: 20px; align-items: center; flex-wrap: wrap;">
+    <div style="width: 72px; height: 72px; border-radius: 50%; background: var(--brand); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 800; flex-shrink: 0;">
+      {{ faculty.get_initials() }}
+    </div>
+    <div style="flex: 1; min-width: 240px;">
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <h1 style="font-family: var(--font-heading); font-size: 26px; font-weight: 800; color: var(--t0); margin: 0;">
+          {{ faculty.name }}
+        </h1>
+        {% if faculty.is_active_account %}
+        <span class="badge bag"><i class="fas fa-check-circle"></i> Active Account</span>
+        {% else %}
+        <span class="badge bar"><i class="fas fa-clock"></i> Pending Approval</span>
+        {% endif %}
+      </div>
+      <div style="font-size: 14px; color: var(--t2); margin-top: 4px;">
+        {{ faculty.display_designation }} &bull; Department of {{ faculty.department }} &bull; Employee ID: <code>{{ faculty.employee_id or 'N/A' }}</code>
+      </div>
+      <div style="font-size: 13px; color: var(--t1); margin-top: 6px;">
+        <i class="fas fa-envelope" style="color: var(--t2); margin-right: 6px;"></i> {{ faculty.email }}
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- KPI Cards -->
+<div class="sg fu fu2">
+  <div class="sc">
+    <div class="sc-glow" style="background: var(--brand);"></div>
+    <div class="sc-ico ip"><i class="fas fa-chalkboard-user"></i></div>
+    <div class="sc-val">{{ cta_list|length }}</div>
+    <div class="sc-lbl">Class Teacher Roles</div>
+  </div>
+  <div class="sc">
+    <div class="sc-glow" style="background: var(--green);"></div>
+    <div class="sc-ico ig"><i class="fas fa-book-open"></i></div>
+    <div class="sc-val">{{ sta_list|length + legacy_subjs|length }}</div>
+    <div class="sc-lbl">Assigned Subjects</div>
+  </div>
+  <div class="sc">
+    <div class="sc-glow" style="background: var(--cyan);"></div>
+    <div class="sc-ico ic"><i class="fas fa-clipboard-check"></i></div>
+    <div class="sc-val">{{ recent_sessions|length }}</div>
+    <div class="sc-lbl">Recent Attendance Records</div>
+  </div>
+</div>
+
+<div class="g2 fu fu3" style="margin-bottom: 24px;">
+  <!-- Class Teacher Assignments -->
+  <div class="card">
+    <div class="c-hd">
+      <div>
+        <div class="c-title"><i class="fas fa-chalkboard" style="color: var(--brand); margin-right: 6px;"></i> Class Teacher Assignments</div>
+        <div class="c-sub">Active classes under this instructor</div>
+      </div>
+    </div>
+    {% if cta_list %}
+    <div style="display: flex; flex-direction: column; gap: 10px;">
+      {% for a in cta_list %}
+      <div style="background: var(--bg0); border-radius: 10px; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center;">
+        <div>
+          <div style="font-weight: 700; color: var(--t0); font-size: 14px;">{{ a.class_ref.full_name }}</div>
+          <div style="font-size: 12px; color: var(--t2);">Academic Session: {{ a.academic_year or 'Standard' }}</div>
+        </div>
+        <span class="badge bag"><i class="fas fa-check"></i> Active</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div style="text-align: center; color: var(--t2); padding: 24px 0; font-size: 13px;">
+      Not currently assigned as Class Teacher to any division.
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Subject Assignments -->
+  <div class="card">
+    <div class="c-hd">
+      <div>
+        <div class="c-title"><i class="fas fa-book-bookmark" style="color: var(--brand); margin-right: 6px;"></i> Subject Assignments</div>
+        <div class="c-sub">Subjects mapped for teaching</div>
+      </div>
+    </div>
+    {% if sta_list or legacy_subjs %}
+    <div style="display: flex; flex-direction: column; gap: 10px;">
+      {% for a in sta_list %}
+      <div style="background: var(--bg0); border-radius: 10px; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center;">
+        <div>
+          <div style="font-weight: 700; color: var(--t0); font-size: 14px;">{{ a.subject.name }}</div>
+          <div style="font-size: 12px; color: var(--t2);">Class: {{ a.class_ref.full_name }} &bull; Session: {{ a.academic_year or 'Standard' }}</div>
+        </div>
+        <span class="badge bag"><i class="fas fa-check"></i> Active</span>
+      </div>
+      {% endfor %}
+      {% for s in legacy_subjs if s not in (sta_list|map(attribute='subject')|list) %}
+      <div style="background: var(--bg0); border-radius: 10px; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center;">
+        <div>
+          <div style="font-weight: 700; color: var(--t0); font-size: 14px;">{{ s.name }}</div>
+          <div style="font-size: 12px; color: var(--t2);">Class: {{ s.class_ref.full_name }}</div>
+        </div>
+        <span class="badge bag"><i class="fas fa-check"></i> Assigned</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div style="text-align: center; color: var(--t2); padding: 24px 0; font-size: 13px;">
+      No subjects currently assigned to this faculty member.
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Recent Attendance Records Logged -->
+<div class="card fu fu4">
+  <div class="c-hd">
+    <div>
+      <div class="c-title"><i class="fas fa-clock-rotate-left" style="color: var(--brand); margin-right: 6px;"></i> Recent Attendance Sessions</div>
+      <div class="c-sub">Latest attendance markings submitted by {{ faculty.name }}</div>
+    </div>
+  </div>
+  {% if recent_sessions %}
+  <div style="overflow-x: auto;">
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Subject</th>
+          <th>Class</th>
+          <th>Student</th>
+          <th>Status</th>
+          <th>Marked At</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in recent_sessions %}
+        <tr>
+          <td><strong>{{ r.date.strftime('%B %d, %Y') if r.date else 'N/A' }}</strong></td>
+          <td>{{ r.subject.name if r.subject else 'N/A' }}</td>
+          <td>{{ r.subject.class_ref.full_name if r.subject and r.subject.class_ref else 'N/A' }}</td>
+          <td>{{ r.student.name if r.student else 'N/A' }}</td>
+          <td>
+            {% if r.status == 'present' %}
+            <span class="badge bag"><i class="fas fa-check"></i> Present</span>
+            {% else %}
+            <span class="badge bar"><i class="fas fa-xmark"></i> Absent</span>
+            {% endif %}
+          </td>
+          <td><span style="font-size: 11px; color: var(--t2);">{{ r.timestamp.strftime('%H:%M') if r.timestamp else '—' }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div style="text-align: center; padding: 30px; color: var(--t2); font-size: 13px;">
+    No recent attendance sessions logged by this faculty member.
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

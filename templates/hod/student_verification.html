@@ -1,0 +1,250 @@
+{% extends "base.html" %}
+{% block title %}Student Admission Verification — {{ dept.name }} — SmartAttend{% endblock %}
+
+{% block content %}
+<style>
+.page-header-box {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.tab-nav {
+  display: flex;
+  gap: 8px;
+  border-bottom: 2px solid var(--b0);
+  margin-bottom: 24px;
+}
+.tab-link {
+  padding: 12px 20px;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--t2);
+  text-decoration: none;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -2px;
+  transition: all 0.2s;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.tab-link:hover { color: var(--brand); }
+.tab-link.active {
+  color: var(--brand);
+  border-bottom-color: var(--brand);
+}
+.verif-card {
+  background: var(--bg1);
+  border: 1px solid var(--b0);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.02);
+}
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(12, 15, 26, 0.6);
+  backdrop-filter: blur(5px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+}
+.modal-overlay.active { display: flex; }
+.modal-box {
+  background: var(--bg1);
+  border: 1px solid var(--b0);
+  border-radius: 18px;
+  width: 90%;
+  max-width: 500px;
+  box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+  overflow: hidden;
+  animation: modalIn .25s cubic-bezier(.34,1.56,.64,1);
+}
+@keyframes modalIn {
+  from { opacity: 0; transform: translateY(16px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.modal-head {
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--b0);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.modal-body { padding: 24px; }
+.modal-footer {
+  padding: 16px 24px;
+  border-top: 1px solid var(--b0);
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  background: var(--bg0);
+}
+</style>
+
+<!-- Header -->
+<div class="page-header-box fu fu1">
+  <div>
+    <h1 style="font-family: var(--font-heading); font-size: 28px; font-weight: 800; color: var(--t0); margin-bottom: 4px;">
+      Student Admission Verification
+    </h1>
+    <p style="font-size: 14px; color: var(--t2);">
+      <i class="fas fa-id-card" style="color: var(--brand); margin-right: 6px;"></i>
+      Review applicant credentials and assign academic divisions for {{ dept.name }}
+    </p>
+  </div>
+</div>
+
+<!-- Status Tabs -->
+<div class="tab-nav fu fu2">
+  <a href="{{ url_for('hod.student_verification', status='pending') }}" class="tab-link {% if status_filter == 'pending' %}active{% endif %}">
+    <i class="fas fa-clock"></i> Pending Applications
+  </a>
+  <a href="{{ url_for('hod.student_verification', status='verified') }}" class="tab-link {% if status_filter == 'verified' %}active{% endif %}">
+    <i class="fas fa-check-circle"></i> Verified & Enrolled
+  </a>
+  <a href="{{ url_for('hod.student_verification', status='rejected') }}" class="tab-link {% if status_filter == 'rejected' %}active{% endif %}">
+    <i class="fas fa-ban"></i> Rejected Applications
+  </a>
+</div>
+
+<!-- Table Card -->
+<div class="verif-card fu fu3">
+  {% if pending_students %}
+  <div style="overflow-x: auto;">
+    <table>
+      <thead>
+        <tr>
+          <th>Applicant Name</th>
+          <th>Branch / Target</th>
+          <th>Contact Info</th>
+          <th>Address</th>
+          <th>Applied Date</th>
+          {% if status_filter == 'verified' %}
+          <th>Generated Roll & Reg</th>
+          {% elif status_filter == 'rejected' %}
+          <th>Reason</th>
+          {% else %}
+          <th>Assign Class</th>
+          <th style="text-align: right;">Action</th>
+          {% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in pending_students %}
+        <tr>
+          <td>
+            <div style="font-weight: 700; color: var(--t0); font-size: 14px;">{{ p.name }}</div>
+            <div style="font-size: 11px; color: var(--t2);">Application #{{ p.id }}</div>
+          </td>
+          <td>
+            <span class="badge bap">{{ p.branch }}</span>
+          </td>
+          <td>
+            <div style="font-size: 12.5px; color: var(--t0);">{{ p.email }}</div>
+            <div style="font-size: 11.5px; color: var(--t2);">{{ p.phone or '—' }}</div>
+          </td>
+          <td style="max-width: 200px; font-size: 12px; color: var(--t1); line-height: 1.3;">
+            {{ p.address or 'N/A' }}
+          </td>
+          <td>
+            <span style="font-size: 12px; color: var(--t2);">{{ p.created_at.strftime('%B %d, %Y') if p.created_at else '—' }}</span>
+          </td>
+
+          {% if status_filter == 'verified' %}
+          <td>
+            <div style="font-family: var(--font-mono); font-size: 12.5px; color: var(--brand); font-weight: 700;">
+              Reg: {{ p.generated_reg_number or 'N/A' }}
+            </div>
+            <div style="font-size: 11.5px; color: var(--t2);">
+              Roll: <strong>{{ p.generated_roll_number or 'N/A' }}</strong> &bull; Class: {{ p.class_ref.full_name if p.class_ref else '—' }}
+            </div>
+          </td>
+          {% elif status_filter == 'rejected' %}
+          <td style="color: var(--accent); font-size: 12.5px;">
+            {{ p.rejection_reason or 'Application details did not meet requirements' }}
+          </td>
+          {% else %}
+          <td>
+            <form method="POST" id="verifyForm-{{ p.id }}" action="{{ url_for('hod.verify_student', pending_id=p.id) }}" style="margin: 0; display: flex; align-items: center; gap: 8px;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <select name="class_id" class="fc" style="width: 170px; padding: 6px 10px; font-size: 12.5px;" required>
+                <option value="">-- Choose Class --</option>
+                {% for c in classes %}
+                <option value="{{ c.id }}" {% if p.class_id == c.id %}selected{% endif %}>
+                  {{ c.full_name }} (Year {{ c.year }})
+                </option>
+                {% endfor %}
+              </select>
+            </form>
+          </td>
+          <td style="text-align: right;">
+            <div style="display: flex; gap: 6px; justify-content: flex-end;">
+              <button type="button" class="btn bg btn-sm" onclick="document.getElementById('verifyForm-{{ p.id }}').submit()">
+                <i class="fas fa-check"></i> Verify
+              </button>
+              <button type="button" class="btn bd btn-sm" onclick="openRejectModal('{{ p.id }}', '{{ p.name|e }}')">
+                <i class="fas fa-xmark"></i> Reject
+              </button>
+            </div>
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div style="text-align: center; padding: 50px 20px; color: var(--t2);">
+    <i class="fas fa-clipboard-check" style="font-size: 36px; margin-bottom: 12px; display: block; opacity: 0.5;"></i>
+    No {{ status_filter }} student applications in {{ dept.name }}.
+  </div>
+  {% endif %}
+</div>
+
+<!-- Reject Modal -->
+<div class="modal-overlay" id="rejectModal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <div style="font-family: var(--font-heading); font-size: 18px; font-weight: 800; color: var(--accent);">
+        <i class="fas fa-triangle-exclamation" style="margin-right: 6px;"></i> Reject Student Application
+      </div>
+      <button type="button" class="icon-btn" onclick="closeRejectModal()"><i class="fas fa-xmark"></i></button>
+    </div>
+    <form method="POST" id="rejectForm" action="">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="modal-body">
+        <p style="font-size: 13.5px; color: var(--t1); margin-bottom: 14px;">
+          Reject applicant <strong id="rejectStudentName"></strong>? Please specify the reason:
+        </p>
+        <div class="fg">
+          <label class="fl">Rejection Reason *</label>
+          <textarea name="reason" class="fc" rows="3" required placeholder="e.g. Incomplete documentation or mismatched branch eligibility"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn bs" onclick="closeRejectModal()">Cancel</button>
+        <button type="submit" class="btn bd"><i class="fas fa-ban"></i> Confirm Rejection</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+function openRejectModal(pendingId, name) {
+  document.getElementById('rejectForm').action = "/hod/student-verification/reject/" + pendingId;
+  document.getElementById('rejectStudentName').textContent = name;
+  document.getElementById('rejectModal').classList.add('active');
+}
+function closeRejectModal() {
+  document.getElementById('rejectModal').classList.remove('active');
+}
+document.getElementById('rejectModal').addEventListener('click', function(e) {
+  if (e.target === this) this.classList.remove('active');
+});
+</script>
+{% endblock %}

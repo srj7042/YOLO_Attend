@@ -1,0 +1,216 @@
+{% extends "base.html" %}
+{% block title %}AI Facial Training Status — {{ dept.name }} — SmartAttend{% endblock %}
+
+{% block content %}
+<style>
+.page-header-box {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.filters-bar {
+  background: var(--bg1);
+  border: 1px solid var(--b0);
+  border-radius: 14px;
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
+}
+.training-card {
+  background: var(--bg1);
+  border: 1px solid var(--b0);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.02);
+}
+</style>
+
+<!-- Header -->
+<div class="page-header-box fu fu1">
+  <div>
+    <h1 style="font-family: var(--font-heading); font-size: 28px; font-weight: 800; color: var(--t0); margin-bottom: 4px;">
+      AI Facial Biometric Readiness
+    </h1>
+    <p style="font-size: 14px; color: var(--t2);">
+      <i class="fas fa-brain" style="color: var(--brand); margin-right: 6px;"></i>
+      Facial recognition enrollment and training diagnostics for Department of {{ dept.name }}
+    </p>
+  </div>
+</div>
+
+<!-- KPI Summary Cards -->
+<div class="sg fu fu2">
+  <div class="sc">
+    <div class="sc-glow" style="background: var(--green);"></div>
+    <div class="sc-ico ig"><i class="fas fa-user-check"></i></div>
+    <div class="sc-val" style="color: var(--green);">{{ trained_count }}</div>
+    <div class="sc-lbl">Biometrics Trained</div>
+  </div>
+  <div class="sc">
+    <div class="sc-glow" style="background: var(--gold);"></div>
+    <div class="sc-ico iy"><i class="fas fa-user-clock"></i></div>
+    <div class="sc-val" style="color: var(--accent);">{{ training_count }}</div>
+    <div class="sc-lbl">In Training Queue</div>
+  </div>
+  <div class="sc">
+    <div class="sc-glow" style="background: var(--red);"></div>
+    <div class="sc-ico ir"><i class="fas fa-user-xmark"></i></div>
+    <div class="sc-val" style="color: var(--red);">{{ not_trained_count }}</div>
+    <div class="sc-lbl">Not Enrolled / Trained</div>
+  </div>
+  <div class="sc">
+    <div class="sc-glow" style="background: var(--brand);"></div>
+    <div class="sc-ico ip"><i class="fas fa-chart-pie"></i></div>
+    <div class="sc-val">{{ training_pct }}%</div>
+    <div class="sc-lbl">Enrollment Coverage</div>
+  </div>
+</div>
+
+<!-- Overall Progress Bar Card -->
+<div class="card fu fu2" style="margin-bottom: 24px;">
+  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+    <span style="font-size: 13.5px; font-weight: 700; color: var(--t0);">Department AI Biometric Readiness</span>
+    <span style="font-family: var(--font-heading); font-size: 16px; font-weight: 800; color: var(--brand);">{{ trained_count }} / {{ total_students }} Students</span>
+  </div>
+  <div class="prog" style="height: 10px;">
+    <div class="prog-f" style="width: {{ training_pct }}%;"></div>
+  </div>
+</div>
+
+<!-- Filters Bar -->
+<div class="filters-bar fu fu3">
+  <form method="GET" action="{{ url_for('hod.training_status') }}" style="display: flex; align-items: center; justify-content: space-between; width: 100%; flex-wrap: wrap; gap: 12px;">
+    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+      <span style="font-size: 12px; font-weight: 700; color: var(--t1); text-transform: uppercase;">
+        <i class="fas fa-filter" style="margin-right: 4px; color: var(--brand);"></i> Filter Scope:
+      </span>
+
+      <select name="class_id" class="fc" style="width: 200px; padding: 8px 12px; font-size: 13px;" onchange="this.form.submit()">
+        <option value="">All Department Classes</option>
+        {% for c in classes %}
+        <option value="{{ c.id }}" {% if selected_class_id == c.id %}selected{% endif %}>
+          {{ c.full_name }} (Year {{ c.year }})
+        </option>
+        {% endfor %}
+      </select>
+
+      <select name="status" class="fc" style="width: 170px; padding: 8px 12px; font-size: 13px;" onchange="this.form.submit()">
+        <option value="">All Training States</option>
+        <option value="Trained" {% if selected_status == 'Trained' %}selected{% endif %}>Trained</option>
+        <option value="Training" {% if selected_status == 'Training' %}selected{% endif %}>In Training</option>
+        <option value="Not Trained" {% if selected_status == 'Not Trained' %}selected{% endif %}>Not Trained</option>
+      </select>
+    </div>
+
+    <div>
+      {% if selected_class_id or selected_status %}
+      <a href="{{ url_for('hod.training_status') }}" class="btn bs btn-sm">
+        <i class="fas fa-rotate-left"></i> Reset Filter
+      </a>
+      {% endif %}
+    </div>
+  </form>
+</div>
+
+<!-- Students Training Table -->
+<div class="training-card fu fu4">
+  {% if students %}
+  <div style="overflow-x: auto;">
+    <table>
+      <thead>
+        <tr>
+          <th>Student Information</th>
+          <th>Roll No</th>
+          <th>Class / Division</th>
+          <th>Reference Photos</th>
+          <th>Biometric Embeddings</th>
+          <th>AI Detection Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in students %}
+        <tr>
+          <td>
+            <div style="display: flex; align-items: center; gap: 10px;">
+              {% if s.primary_photo_url %}
+              <img src="{{ s.primary_photo_url }}" alt="{{ s.name }}" style="width: 36px; height: 36px; border-radius: 50%; object-fit: cover; border: 1px solid var(--b0);">
+              {% else %}
+              <div style="width: 36px; height: 36px; border-radius: 50%; background: rgba(15,32,76,0.08); color: var(--brand); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700;">
+                {{ s.name[:2].upper() if s.name else 'ST' }}
+              </div>
+              {% endif %}
+              <div>
+                <div style="font-weight: 700; color: var(--t0);">{{ s.name }}</div>
+                <div style="font-size: 11px; color: var(--t2);">Reg: <code>{{ s.registration_number or s.student_id or 'N/A' }}</code></div>
+              </div>
+            </div>
+          </td>
+          <td><strong style="font-family: var(--font-mono); font-size: 13.5px;">{{ s.roll_number or '—' }}</strong></td>
+          <td>
+            {% if s.class_ref %}
+            <span class="badge bagr">{{ s.class_ref.full_name }}</span>
+            {% else %}
+            <span style="color: var(--t2);">—</span>
+            {% endif %}
+          </td>
+          <td>
+            <span style="font-weight: 600; color: var(--t0);">{{ s.photos|length }} photo{% if s.photos|length != 1 %}s{% endif %}</span>
+          </td>
+          <td>
+            {% if s.face_encoding %}
+            <span class="badge bag"><i class="fas fa-check"></i> Vector Generated</span>
+            {% else %}
+            <span class="badge bar"><i class="fas fa-xmark"></i> Missing</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if s.status_label == 'Trained' %}
+            <span class="badge bag"><i class="fas fa-circle-check"></i> Trained</span>
+            {% elif s.status_label == 'Training' %}
+            <span class="badge bay"><i class="fas fa-spinner fa-spin"></i> In Training</span>
+            {% else %}
+            <span class="badge bar"><i class="fas fa-circle-xmark"></i> Not Trained</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Pagination -->
+  {% if pagination and pagination.pages > 1 %}
+  <div style="display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-top: 1px solid var(--b0);">
+    <div style="font-size: 12.5px; color: var(--t2);">
+      Page {{ pagination.page }} of {{ pagination.pages }}
+    </div>
+    <div style="display: flex; gap: 6px;">
+      {% if pagination.has_prev %}
+      <a href="{{ url_for('hod.training_status', page=pagination.prev_num, class_id=selected_class_id, status=selected_status) }}" class="btn bs btn-sm">
+        <i class="fas fa-chevron-left"></i> Prev
+      </a>
+      {% endif %}
+      {% if pagination.has_next %}
+      <a href="{{ url_for('hod.training_status', page=pagination.next_num, class_id=selected_class_id, status=selected_status) }}" class="btn bs btn-sm">
+        Next <i class="fas fa-chevron-right"></i>
+      </a>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% else %}
+  <div style="text-align: center; padding: 50px 20px; color: var(--t2);">
+    <i class="fas fa-brain" style="font-size: 36px; margin-bottom: 12px; display: block; opacity: 0.5;"></i>
+    No students found matching the selected training status filter.
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

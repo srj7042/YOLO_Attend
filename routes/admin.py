@@ -10,6 +10,8 @@ import csv, io, json, os, uuid
 import numpy as np
 from config import Config
 from utils.image_utils import save_and_optimize_student_photo, get_or_create_thumbnail, is_allowed_image
+from utils.hod_service import get_assigned_hod_departments, validate_hod_department_assignment
+from utils.auth_utils import log_audit_event
 
 
 admin_bp = Blueprint('admin', __name__)
@@ -217,14 +219,21 @@ def approvals():
             teacher = User.query.get(teacher_id)
             if teacher:
                 if action == 'approve':
+                    # If this is an HOD, enforce that their department doesn't already have another active HOD!
+                    if teacher.role == 'hod':
+                        ok, err, dept_obj = validate_hod_department_assignment(teacher.department, exclude_user_id=teacher.id)
+                        if not ok:
+                            flash(f"Cannot approve HOD {teacher.name}: {err}", "error")
+                            return redirect(url_for('admin.approvals'))
                     teacher.is_active_account = True
                     db.session.commit()
-                    flash(f"Teacher {teacher.name}'s account approved.", "success")
+                    log_audit_event('approve_user', description=f"Admin approved {teacher.role.upper()} account for {teacher.name}.")
+                    flash(f"{teacher.display_designation} {teacher.name}'s account approved.", "success")
                 elif action == 'reject':
-                    # Instead of deleting, we can just set a status or role
                     teacher.role = 'rejected'
                     db.session.commit()
-                    flash(f"Teacher {teacher.name}'s account rejected.", "success")
+                    log_audit_event('reject_user', description=f"Admin rejected account request for {teacher.name}.")
+                    flash(f"{teacher.display_designation} {teacher.name}'s account rejected.", "info")
         else:
             # Subject Approval Logic
             req_id = int(request.form.get('request_id'))
@@ -240,8 +249,8 @@ def approvals():
                 
         return redirect(url_for('admin.approvals'))
 
-    pending_teachers = User.query.filter_by(role='teacher', is_active_account=False).all()
-    history_teachers = User.query.filter(User.role.in_(['teacher', 'rejected']), (User.is_active_account == True) | (User.role == 'rejected')).all()
+    pending_teachers = User.query.filter(User.role.in_(['teacher', 'hod', 'director']), User.is_active_account == False).all()
+    history_teachers = User.query.filter(User.role.in_(['teacher', 'hod', 'director', 'rejected']), (User.is_active_account == True) | (User.role == 'rejected')).all()
     pending = ApprovalRequest.query.filter_by(status='pending').order_by(ApprovalRequest.created_at.desc()).all()
     history = ApprovalRequest.query.filter(ApprovalRequest.status != 'pending').order_by(ApprovalRequest.created_at.desc()).limit(20).all()
     return render_template('admin/approvals.html', pending=pending, history=history, pending_teachers=pending_teachers, history_teachers=history_teachers)
@@ -709,16 +718,96 @@ def analytics():
 @admin_required
 def staff_log():
     if request.method == 'POST':
-        t = User(username=request.form['username'], name=request.form['name'], role='teacher',
-                 email=request.form.get('email',''), department=request.form.get('department',''),
-                 employee_id=request.form.get('employee_id',''))
-        t.set_password(request.form['password'])
-        db.session.add(t)
-        db.session.commit()
-        flash('Teacher account created', 'success')
+        name = request.form.get('name', '').strip()
+        username = request.form.get('username', '').strip()
+        password = request.form.get('password', '')
+        email = request.form.get('email', '').strip() or None
+        employee_id = request.form.get('employee_id', '').strip() or None
+        role = request.form.get('role', 'teacher').strip().lower()
+        dept_input = request.form.get('department', '').strip()
+
+        if not name or not username or not password:
+            flash("Full Name, Username, and Password are required.", "error")
+            return redirect(url_for('admin.staff_log'))
+
+        if role not in ['teacher', 'hod', 'director']:
+            flash(f"Invalid role '{role}' specified.", "error")
+            return redirect(url_for('admin.staff_log'))
+
+        # Check duplicate username
+        if User.query.filter(db.func.lower(User.username) == username.lower()).first():
+            flash(f"Username '{username}' is already taken.", "error")
+            return redirect(url_for('admin.staff_log'))
+
+        # Check duplicate email
+        if email and User.query.filter(db.func.lower(User.email) == email.lower()).first():
+            flash(f"Email '{email}' is already registered.", "error")
+            return redirect(url_for('admin.staff_log'))
+
+        # Check duplicate employee_id
+        if employee_id and User.query.filter(db.func.lower(User.employee_id) == employee_id.lower()).first():
+            flash(f"Employee ID '{employee_id}' is already registered.", "error")
+            return redirect(url_for('admin.staff_log'))
+
+        # Role configuration and validation
+        if role == 'director':
+            final_dept = 'Institution-wide'
+            final_designation = request.form.get('designation', '').strip() or 'Director'
+            if not employee_id:
+                dir_count = User.query.filter_by(role='director').count() + 1
+                employee_id = f"DIR{dir_count:03d}"
+        elif role == 'hod':
+            if not dept_input:
+                flash("Department selection is required for an HOD account.", "error")
+                return redirect(url_for('admin.staff_log'))
+
+            # Strict 1-to-1 constraint check
+            ok, err, dept_obj = validate_hod_department_assignment(dept_input)
+            if not ok:
+                flash(err, "error")
+                return redirect(url_for('admin.staff_log'))
+
+            final_dept = dept_obj.name
+            final_designation = request.form.get('designation', '').strip() or 'Head of Department'
+            if not employee_id:
+                hod_count = User.query.filter_by(role='hod').count() + 1
+                employee_id = f"HOD{hod_count:03d}"
+        else: # teacher
+            final_dept = dept_input or 'General'
+            final_designation = request.form.get('designation', '').strip() or 'Assistant Professor'
+            if not employee_id:
+                tch_count = User.query.filter_by(role='teacher').count() + 1
+                employee_id = f"TCH{tch_count:03d}"
+
+        new_staff = User(
+            name=name,
+            username=username,
+            role=role,
+            email=email,
+            department=final_dept,
+            employee_id=employee_id,
+            designation=final_designation,
+            is_active_account=True
+        )
+        new_staff.set_password(password)
+
+        try:
+            db.session.add(new_staff)
+            db.session.commit()
+            log_audit_event(
+                action='create_staff_account',
+                description=f"Admin created {role.upper()} account for {name} (Dept: {final_dept})."
+            )
+            flash(f"✅ {new_staff.display_designation} account for '{name}' created successfully.", "success")
+        except Exception as e:
+            db.session.rollback()
+            flash(f"Failed to create account: {str(e)}", "error")
+
         return redirect(url_for('admin.staff_log'))
-    teachers = User.query.filter_by(role='teacher').all()
-    departments = Department.query.all()
+
+    teachers = User.query.filter(User.role.in_(['teacher', 'hod', 'director'])).order_by(User.name.asc()).all()
+    departments = Department.query.order_by(Department.name.asc()).all()
+    hod_map = get_assigned_hod_departments()
     
     dept_stats = []
     for d in departments:
@@ -748,7 +837,7 @@ def staff_log():
         dept_by_year[yr] = {'label': year_labels[yr], 'depts': [d for d in dept_stats if d['year'] == yr]}
 
     all_classes = Class.query.order_by(Class.name, Class.section).all()
-    return render_template('admin/staff_log.html', teachers=teachers, dept_stats=dept_stats, dept_by_year=dept_by_year, all_classes=all_classes)
+    return render_template('admin/staff_log.html', teachers=teachers, dept_stats=dept_stats, dept_by_year=dept_by_year, all_classes=all_classes, departments=departments, hod_map=hod_map)
 
 @admin_bp.route('/get_divisions/<int:dept_id>')
 @login_required

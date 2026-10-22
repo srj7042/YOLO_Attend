@@ -83,6 +83,7 @@ def create_app():
     from routes.student import student_bp
     from routes.hod import hod_bp
     from routes.director import director_bp
+    from routes.native_api import native_api_bp
 
     app.register_blueprint(auth_bp, url_prefix='/auth')
     app.register_blueprint(admin_bp, url_prefix='/admin')
@@ -90,6 +91,7 @@ def create_app():
     app.register_blueprint(student_bp, url_prefix='/student')
     app.register_blueprint(hod_bp, url_prefix='/hod')
     app.register_blueprint(director_bp, url_prefix='/director')
+    app.register_blueprint(native_api_bp)
 
     @app.route('/')
     def index():
@@ -317,7 +319,6 @@ def create_app():
 
         return jsonify({'results': results, 'total': len(results), 'query': query})
 
-
     with app.app_context():
         # Safe migration checks for schema extensions
         try:
@@ -411,6 +412,7 @@ def seed_demo_data():
 
     # 4. Seed Demo HOD, Director, Teacher
     seed_demo_staff(dept.name)
+    seed_standard_departments()
 
     db.session.commit()
     print("✅ System initialized securely with unified auth & role-based demo accounts.")
@@ -420,6 +422,38 @@ def seed_missing_demo_accounts():
     dept = Department.query.first()
     dept_name = dept.name if dept else 'Computer Science & Engineering'
     seed_demo_staff(dept_name)
+    seed_standard_departments()
+    db.session.commit()
+
+def seed_standard_departments():
+    from models import Department, Class
+    departments_to_seed = [
+        {"name": "Information Technology", "code": "IT", "year": 1},
+        {"name": "Cyber Security", "code": "CYBER", "year": 1},
+        {"name": "Artificial Intelligence", "code": "AI", "year": 1},
+        {"name": "Electronics & Telecommunication", "code": "ENTC", "year": 1},
+        {"name": "Civil Engineering", "code": "CIVIL", "year": 1},
+        {"name": "Mechanical Engineering", "code": "MECH", "year": 1},
+        {"name": "Data Science", "code": "DS", "year": 1},
+    ]
+
+    for d_data in departments_to_seed:
+        dept = Department.query.filter(
+            db.or_(
+                Department.code == d_data["code"],
+                db.func.lower(Department.name) == d_data["name"].lower()
+            )
+        ).first()
+        if not dept:
+            dept = Department(name=d_data["name"], code=d_data["code"], year=d_data["year"])
+            db.session.add(dept)
+            db.session.flush()
+
+        cls = Class.query.filter_by(department_id=dept.id).first()
+        if not cls:
+            cls = Class(name=dept.name, section="A", year=dept.year or 1, department_id=dept.id)
+            db.session.add(cls)
+
     db.session.commit()
 
 def seed_demo_staff(dept_name):
@@ -470,4 +504,5 @@ def seed_demo_staff(dept_name):
 if __name__ == '__main__':
     app = create_app()
     port = int(os.environ.get('PORT', 5000))
-    app.run(debug=True, host='127.0.0.1', port=port)
+    host = os.environ.get('HOST', '127.0.0.1')
+    app.run(debug=True, host=host, port=port)

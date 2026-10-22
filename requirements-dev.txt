@@ -1,0 +1,2 @@
+# Development and test tooling
+pytest>=8.0.0

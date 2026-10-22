@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}HOD Dashboard — SmartAttend{% endblock %}
+{% block title %}HOD Dashboard — {{ dept_name }} — SmartAttend{% endblock %}
 {% block content %}
 <div class="fu fu1" style="margin-bottom: 24px;">
   <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
@@ -24,19 +24,19 @@
   <div class="sc">
     <div class="sc-glow" style="background: var(--brand);"></div>
     <div class="sc-ico ip"><i class="fas fa-chalkboard-user"></i></div>
-    <div class="sc-val">{{ total_teachers }}</div>
+    <div class="sc-val">{{ stats.total_faculty if stats else (total_teachers or 0) }}</div>
     <div class="sc-lbl">Department Teachers</div>
   </div>
   <div class="sc">
     <div class="sc-glow" style="background: var(--green);"></div>
     <div class="sc-ico ig"><i class="fas fa-user-graduate"></i></div>
-    <div class="sc-val">{{ total_students }}</div>
+    <div class="sc-val">{{ stats.enrolled_students if stats else (total_students or 0) }}</div>
     <div class="sc-lbl">Total Students</div>
   </div>
   <div class="sc">
     <div class="sc-glow" style="background: var(--gold);"></div>
     <div class="sc-ico iy"><i class="fas fa-book-open"></i></div>
-    <div class="sc-val">{{ total_subjects }}</div>
+    <div class="sc-val">{{ stats.total_subjects if stats else (total_subjects or 0) }}</div>
     <div class="sc-lbl">Department Subjects</div>
   </div>
   <div class="sc">
@@ -69,7 +69,9 @@
         <div class="c-title"><i class="fas fa-clock-rotate-left" style="color: var(--gold); margin-right: 6px;"></i> Pending Access Requests</div>
         <div class="c-sub">Teacher subject & class access approvals</div>
       </div>
-      <span class="badge bay">{{ pending_approvals|length }} Pending</span>
+      <a href="{{ url_for('hod.approvals') }}" class="badge bay" style="text-decoration: none;">
+        {{ pending_approvals|length }} Pending
+      </a>
     </div>
     
     {% if pending_approvals %}
@@ -83,6 +85,7 @@
           </div>
         </div>
         <form method="POST" action="{{ url_for('hod.approve_teacher', req_id=req.id) }}" style="margin:0;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="btn bg btn-sm">
             <i class="fas fa-check"></i> Approve
           </button>
@@ -106,6 +109,9 @@
       <div class="c-title"><i class="fas fa-users" style="color: var(--brand); margin-right: 6px;"></i> Department Faculty</div>
       <div class="c-sub">Teachers assigned to {{ dept_name }}</div>
     </div>
+    <a href="{{ url_for('hod.faculty') }}" class="btn bs btn-sm">
+      <i class="fas fa-arrow-right"></i> View All Faculty
+    </a>
   </div>
 
   <div style="overflow-x: auto;">
@@ -116,6 +122,7 @@
           <th>Employee ID</th>
           <th>Email</th>
           <th>Status</th>
+          <th style="text-align: right;">Action</th>
         </tr>
       </thead>
       <tbody>
@@ -138,10 +145,15 @@
             <span class="badge bar"><i class="fas fa-circle-xmark"></i> Pending Approval</span>
             {% endif %}
           </td>
+          <td style="text-align: right;">
+            <a href="{{ url_for('hod.faculty_profile', faculty_id=t.id) }}" class="btn bs btn-sm">
+              <i class="fas fa-user"></i> Profile
+            </a>
+          </td>
         </tr>
         {% else %}
         <tr>
-          <td colspan="4" style="text-align: center; color: var(--t2); padding: 24px;">No teachers registered in this department yet.</td>
+          <td colspan="5" style="text-align: center; color: var(--t2); padding: 24px;">No teachers registered in this department yet.</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -152,39 +164,41 @@
 <script>
 document.addEventListener('DOMContentLoaded', function() {
   const weeklyData = {{ weekly|safe }};
-  const ctx = document.getElementById('hodWeeklyChart').getContext('2d');
-  
-  new Chart(ctx, {
-    type: 'bar',
-    data: {
-      labels: weeklyData.map(d => d.date),
-      datasets: [
-        {
-          label: 'Present',
-          data: weeklyData.map(d => d.present),
-          backgroundColor: '#2DA84F',
-          borderRadius: 6
-        },
-        {
-          label: 'Absent',
-          data: weeklyData.map(d => d.absent),
-          backgroundColor: '#E1251B',
-          borderRadius: 6
-        }
-      ]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { position: 'top' }
+  const canvasEl = document.getElementById('hodWeeklyChart');
+  if (canvasEl) {
+    const ctx = canvasEl.getContext('2d');
+    new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels: weeklyData.map(d => d.date),
+        datasets: [
+          {
+            label: 'Present',
+            data: weeklyData.map(d => d.present),
+            backgroundColor: '#2DA84F',
+            borderRadius: 6
+          },
+          {
+            label: 'Absent',
+            data: weeklyData.map(d => d.absent),
+            backgroundColor: '#E1251B',
+            borderRadius: 6
+          }
+        ]
       },
-      scales: {
-        x: { grid: { display: false } },
-        y: { beginAtZero: true }
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'top' }
+        },
+        scales: {
+          x: { grid: { display: false } },
+          y: { beginAtZero: true }
+        }
       }
-    }
-  });
+    });
+  }
 });
 </script>
 {% endblock %}

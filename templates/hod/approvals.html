@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block title %}Faculty Access Approvals — {{ dept.name }} — SmartAttend{% endblock %}
+
+{% block content %}
+<style>
+.page-header-box {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.tab-nav {
+  display: flex;
+  gap: 8px;
+  border-bottom: 2px solid var(--b0);
+  margin-bottom: 24px;
+}
+.tab-link {
+  padding: 12px 20px;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--t2);
+  text-decoration: none;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -2px;
+  transition: all 0.2s;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.tab-link:hover { color: var(--brand); }
+.tab-link.active {
+  color: var(--brand);
+  border-bottom-color: var(--brand);
+}
+.requests-card {
+  background: var(--bg1);
+  border: 1px solid var(--b0);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.02);
+}
+</style>
+
+<!-- Header -->
+<div class="page-header-box fu fu1">
+  <div>
+    <h1 style="font-family: var(--font-heading); font-size: 28px; font-weight: 800; color: var(--t0); margin-bottom: 4px;">
+      Teacher Access Approvals
+    </h1>
+    <p style="font-size: 14px; color: var(--t2);">
+      <i class="fas fa-key" style="color: var(--brand); margin-right: 6px;"></i>
+      Manage faculty requests for taking attendance and accessing division subjects in {{ dept.name }}
+    </p>
+  </div>
+</div>
+
+<!-- Tabs -->
+<div class="tab-nav fu fu2">
+  <a href="{{ url_for('hod.approvals', status='pending') }}" class="tab-link {% if status_filter == 'pending' %}active{% endif %}">
+    <i class="fas fa-clock"></i> Pending Requests
+  </a>
+  <a href="{{ url_for('hod.approvals', status='approved') }}" class="tab-link {% if status_filter == 'approved' %}active{% endif %}">
+    <i class="fas fa-circle-check"></i> Approved Access
+  </a>
+  <a href="{{ url_for('hod.approvals', status='rejected') }}" class="tab-link {% if status_filter == 'rejected' %}active{% endif %}">
+    <i class="fas fa-circle-xmark"></i> Rejected
+  </a>
+</div>
+
+<!-- Requests Table Card -->
+<div class="requests-card fu fu3">
+  {% if requests %}
+  <div style="overflow-x: auto;">
+    <table>
+      <thead>
+        <tr>
+          <th>Teacher</th>
+          <th>Requested Subject</th>
+          <th>Class / Division</th>
+          <th>Request Note</th>
+          <th>Requested Date</th>
+          <th>Status</th>
+          {% if status_filter == 'pending' %}
+          <th style="text-align: right;">Review Action</th>
+          {% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in requests %}
+        <tr>
+          <td>
+            <div style="display: flex; align-items: center; gap: 10px;">
+              <div style="width: 32px; height: 32px; border-radius: 50%; background: var(--brand); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700;">
+                {{ r.teacher.get_initials() if r.teacher else 'T' }}
+              </div>
+              <div>
+                <div style="font-weight: 700; color: var(--t0);">{{ r.teacher.name if r.teacher else 'Unknown' }}</div>
+                <div style="font-size: 11px; color: var(--t2);">Emp ID: {{ r.teacher.employee_id or 'N/A' }}</div>
+              </div>
+            </div>
+          </td>
+          <td>
+            <div style="font-weight: 600; color: var(--t0);">{{ r.subject.name if r.subject else 'N/A' }}</div>
+            <div style="font-size: 11px; color: var(--t2);">Code: <code>{{ r.subject.code or 'N/A' }}</code></div>
+          </td>
+          <td>
+            {% if r.class_ref %}
+            <span class="badge bagr">{{ r.class_ref.full_name }}</span>
+            {% else %}
+            <span style="color: var(--t2);">—</span>
+            {% endif %}
+          </td>
+          <td style="max-width: 200px; font-size: 12.5px; color: var(--t1);">
+            {{ r.note or 'Standard access request' }}
+          </td>
+          <td>
+            <span style="font-size: 12px; color: var(--t2);">{{ r.created_at.strftime('%B %d, %Y') if r.created_at else '—' }}</span>
+          </td>
+          <td>
+            {% if r.status == 'approved' %}
+            <span class="badge bag"><i class="fas fa-check"></i> Approved</span>
+            {% elif r.status == 'rejected' %}
+            <span class="badge bar"><i class="fas fa-xmark"></i> Rejected</span>
+            {% else %}
+            <span class="badge bay"><i class="fas fa-clock"></i> Pending</span>
+            {% endif %}
+          </td>
+
+          {% if status_filter == 'pending' %}
+          <td style="text-align: right;">
+            <div style="display: flex; gap: 8px; justify-content: flex-end;">
+              <form method="POST" action="{{ url_for('hod.approve_teacher', req_id=r.id) }}" style="margin: 0;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn bg btn-sm">
+                  <i class="fas fa-check"></i> Approve
+                </button>
+              </form>
+              <form method="POST" action="{{ url_for('hod.reject_teacher', req_id=r.id) }}" style="margin: 0;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn bd btn-sm">
+                  <i class="fas fa-xmark"></i> Reject
+                </button>
+              </form>
+            </div>
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div style="text-align: center; padding: 50px 20px; color: var(--t2);">
+    <i class="fas fa-clipboard-check" style="font-size: 36px; margin-bottom: 12px; display: block; opacity: 0.5;"></i>
+    No {{ status_filter }} teacher access requests for {{ dept.name }}.
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

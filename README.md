@@ -3,6 +3,7 @@
 
 ![Python](https://img.shields.io/badge/Python-3.9%2B-blue.svg)
 ![Flask](https://img.shields.io/badge/Flask-3.0.0-green.svg)
+![Release](https://img.shields.io/badge/Release-v4.1-10B981.svg)
 ![YOLOv8](https://img.shields.io/badge/YOLO-v8-orange.svg)
 ![DeepFace](https://img.shields.io/badge/DeepFace-FaceNet-red.svg)
 ![OpenCV](https://img.shields.io/badge/OpenCV-Restoration-brightgreen.svg)
@@ -16,6 +17,23 @@
 ## 👤 Repository Owner & Maintainer
 - **Owner**: **Suraj Jaiswal** ([@srj7042](https://github.com/srj7042))
 - **Repository**: [https://github.com/srj7042/YOLO_Attend.git](https://github.com/srj7042/YOLO_Attend.git)
+
+---
+
+## 🚀 What's New in v4.1
+- **👔 Leadership & Profession Management**:
+  - Direct account creation for **Director** and **Head of Department (HOD)** with dedicated role dropdowns in both Admin Center and Self-Registration.
+  - Automatic designation, employee ID generation (`DIR00x`, `HOD00x`), and institutional permission assignment.
+- **🔒 Strict 1-to-1 Department Assignment**:
+  - Enforced constraint ensuring exactly one HOD per academic department.
+  - Dynamic dropdown indicators that display `[Occupied: HOD <Name>]` and disable occupied departments in real time.
+  - Multi-tier validation preventing duplicate assignments during creation, registration, and approval.
+- **🛡️ Departmental Isolation**:
+  - Strict security boundary preventing HODs from accessing classes, subjects, students, faculty, or attendance records of other departments.
+  - Full suite of 13 scoped templates for the HOD Command Center.
+- **🏛️ Standard Academic Departments**:
+  - Built-in automatic provisioning for **IT**, **Cyber Security**, **Artificial Intelligence (AI)**, **Electronics & Telecommunication (ENTC)**, **Civil Engineering**, **Mechanical Engineering**, and **Data Science (DS)**.
+  - Pre-initialized default Division A classes and flexible alias/abbreviation resolution.
 
 ---
 
@@ -218,7 +236,28 @@ python download_models.py
 ```bash
 python app.py
 ```
-Access the application in your browser at: **`http://127.0.0.1:3000`**
+Access the application in your browser at: **`http://127.0.0.1:5000`**
+
+### 7. Use the Lightweight Android App
+
+SmartAttend keeps the AI processing on the Flask server so the Android app stays small. The Android wrapper is in `android/` and opens the existing web application in a secure-session-aware WebView with image upload and camera support.
+
+Start Flask for a physical phone on the same Wi-Fi network by binding it to the local network interface:
+
+```bash
+HOST=0.0.0.0 PORT=5000 python app.py
+```
+
+For the Android emulator, build with the default server URL (`http://10.0.2.2:5000`). For a physical phone, replace `YOUR_COMPUTER_IP` with the computer's LAN IP:
+
+```bash
+cd android
+ANDROID_HOME=/opt/homebrew/share/android-commandlinetools \
+ANDROID_SDK_ROOT=/opt/homebrew/share/android-commandlinetools \
+./gradlew :app:assembleDebug -PserverUrl=http://YOUR_COMPUTER_IP:5000
+```
+
+The APK is generated at `android/app/build/outputs/apk/debug/app-debug.apk`. For production, use an HTTPS deployment URL instead of a local HTTP address.
 
 ---
 
@@ -230,7 +269,8 @@ Upon initial startup, the database is pre-seeded with role-based demo accounts:
 |---|---|---|---|
 | **Admin** | `admin` | `admin` | Full Master Admin access |
 | **Director** | `DIR001` | `dir123` | Executive institute reports |
-| **HOD** | `HOD001` | `hod123` | Head of CSE Department |
+| **HOD** | `HOD001` | `
+` | Head of CSE Department |
 | **Teacher** | `TCH001` | `tch123` | Prof. Alan Turing |
 | **Student** | `STU101` | `101` | Alex Morgan (Roll: 101) |
 
