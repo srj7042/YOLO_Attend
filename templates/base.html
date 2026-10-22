@@ -94,6 +94,68 @@ body{font-family:var(--font-body), var(--ff);background:var(--bg0);color:var(--t
 .search-container i { position:absolute; left:16px; top:50%; transform:translateY(-50%); color:var(--text-muted, #8A7A9A); }
 .search-input { width:100%; padding:10px 16px 10px 42px; background:var(--bg0); border:1px solid transparent; border-radius:30px; font-size:13px; font-family:var(--font-body); outline:none; transition:box-shadow .2s; }
 .search-input:focus { box-shadow: 0 0 0 3px rgba(91,45,142,0.1); }
+.search-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 440px;
+  max-width: 90vw;
+  background: var(--bg1);
+  border: 1px solid var(--b1);
+  border-radius: 14px;
+  box-shadow: 0 16px 48px rgba(0,0,0,0.18);
+  display: none;
+  flex-direction: column;
+  z-index: 1000;
+  max-height: 440px;
+  overflow-y: auto;
+  animation: popIn 0.18s ease-out;
+}
+.search-dropdown.show { display: flex; }
+.search-sec-head {
+  padding: 10px 14px 4px;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--t2);
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  border-bottom: 1px solid var(--b0);
+  background: var(--glass);
+}
+.search-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  text-decoration: none;
+  color: var(--t0);
+  transition: background 0.15s ease;
+  border-bottom: 1px solid var(--b0);
+}
+.search-item:last-child { border-bottom: none; }
+.search-item:hover, .search-item.highlighted { background: var(--glass); }
+.search-item-ico {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+.search-item-ico.student { background: rgba(15,32,76,0.1); color: var(--brand); }
+.search-item-ico.pending_student { background: rgba(245,158,11,0.12); color: #D97706; }
+.search-item-ico.faculty { background: rgba(225,37,27,0.1); color: var(--accent); }
+.search-item-ico.class { background: rgba(45,168,79,0.1); color: var(--green); }
+.search-item-ico.department { background: rgba(28,59,120,0.12); color: var(--brand-l); }
+.search-item-ico.subject { background: rgba(245,158,11,0.1); color: var(--gold); }
+.search-item-body { flex: 1; min-width: 0; }
+.search-item-title { font-size: 13.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--t0); }
+.search-item-sub { font-size: 11.5px; color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+.search-badge { font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 12px; background: var(--glass2); color: var(--t1); border: 1px solid var(--b0); flex-shrink: 0; }
+.search-empty { padding: 28px 16px; text-align: center; color: var(--t2); font-size: 13px; }
+.search-loading { padding: 20px 16px; text-align: center; color: var(--brand); font-size: 13px; }
 
 .topbar-right { display:flex; align-items:center; gap:20px; }
 .icon-btn { position:relative; width:36px; height:36px; border-radius:50%; display:flex; align-items:center; justify-content:center; color:var(--t1); cursor:pointer; transition:background .2s; background:transparent; border:none; font-size:16px; }
@@ -349,7 +411,8 @@ tr:last-child td{border-bottom:none}tr:hover td{background:rgba(91,45,142,.04);c
   <header class="topbar">
     <div class="search-container">
       <i class="fas fa-search"></i>
-      <input type="text" class="search-input" placeholder="Search students, faculty, or classes...">
+      <input type="text" class="search-input" id="globalSearchInput" placeholder="Search students, faculty, or classes..." autocomplete="off">
+      <div class="search-dropdown" id="searchDropdown"></div>
     </div>
     
     <div class="topbar-right">
@@ -516,6 +579,99 @@ document.addEventListener('click',e=>{const s=document.getElementById('sidebar')
 function openModal(id){document.getElementById(id).classList.add('open')}
 function closeModal(id){document.getElementById(id).classList.remove('open')}
 document.querySelectorAll('.mbg').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)m.classList.remove('open')}));
+
+// Live Global Search Logic
+let searchDebounceTimer = null;
+const searchInput = document.getElementById('globalSearchInput');
+const searchDropdown = document.getElementById('searchDropdown');
+
+if (searchInput && searchDropdown) {
+  searchInput.addEventListener('input', function(e) {
+    const q = e.target.value.trim();
+    clearTimeout(searchDebounceTimer);
+    if (q.length < 2) {
+      searchDropdown.innerHTML = '';
+      searchDropdown.classList.remove('show');
+      return;
+    }
+    
+    searchDropdown.innerHTML = '<div class="search-loading"><i class="fas fa-spinner fa-spin"></i> Searching...</div>';
+    searchDropdown.classList.add('show');
+
+    searchDebounceTimer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        
+        if (!data.results || data.results.length === 0) {
+          searchDropdown.innerHTML = `<div class="search-empty"><i class="fas fa-search" style="font-size:24px; opacity:0.3; display:block; margin-bottom:8px;"></i>No records found matching "<strong>${escapeHtml(q)}</strong>"</div>`;
+          return;
+        }
+
+        const groups = {
+          student: { title: 'Verified Students', items: [] },
+          pending_student: { title: 'Student Applications & Admissions', items: [] },
+          faculty: { title: 'Faculty & Teachers', items: [] },
+          class: { title: 'Classes & Divisions', items: [] },
+          department: { title: 'Departments', items: [] },
+          subject: { title: 'Subjects', items: [] }
+        };
+
+        data.results.forEach(item => {
+          if (groups[item.type]) groups[item.type].items.push(item);
+        });
+
+        let html = '';
+        for (const [type, grp] of Object.entries(groups)) {
+          if (grp.items.length > 0) {
+            html += `<div class="search-sec-head">${grp.title} (${grp.items.length})</div>`;
+            grp.items.forEach(item => {
+              html += `
+                <a href="${item.url}" class="search-item">
+                  <div class="search-item-ico ${item.type}"><i class="fas ${item.icon}"></i></div>
+                  <div class="search-item-body">
+                    <div class="search-item-title">${escapeHtml(item.title)}</div>
+                    <div class="search-item-sub">${escapeHtml(item.subtitle)}</div>
+                  </div>
+                  <span class="search-badge">${escapeHtml(item.badge)}</span>
+                </a>
+              `;
+            });
+          }
+        }
+        searchDropdown.innerHTML = html;
+      } catch (err) {
+        searchDropdown.innerHTML = '<div class="search-empty">Failed to load search results.</div>';
+      }
+    }, 180);
+  });
+
+  // Close when clicking outside
+  document.addEventListener('click', (e) => {
+    if (!searchInput.contains(e.target) && !searchDropdown.contains(e.target)) {
+      searchDropdown.classList.remove('show');
+    }
+  });
+
+  // Keyboard navigation
+  searchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      searchDropdown.classList.remove('show');
+    } else if (e.key === 'Enter') {
+      const firstItem = searchDropdown.querySelector('.search-item');
+      if (firstItem && searchDropdown.classList.contains('show')) {
+        firstItem.click();
+      }
+    }
+  });
+}
+
+function escapeHtml(str) {
+  if (!str) return '';
+  return String(str).replace(/[&<>"']/g, function(m) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[m];
+  });
+}
 </script>
 {% block scripts %}{% endblock %}
 </body>

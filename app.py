@@ -122,6 +122,201 @@ def create_app():
         db.session.commit()
         return jsonify({'success': True})
 
+    @app.route('/api/search')
+    def global_search():
+        from flask import jsonify, request, url_for
+        from models import User, Student, PendingStudent, Class, Subject, Department
+        if not current_user.is_authenticated:
+            return jsonify({'results': []})
+
+        query = request.args.get('q', '').strip()
+        if not query:
+            return jsonify({'results': []})
+
+        pattern = f"%{query}%"
+        results = []
+
+        # 1. Search Active / Enrolled Students
+        students = Student.query.filter(
+            (Student.name.ilike(pattern)) |
+            (Student.student_id.ilike(pattern)) |
+            (Student.roll_number.ilike(pattern)) |
+            (Student.branch.ilike(pattern)) |
+            (Student.email.ilike(pattern))
+        ).limit(6).all()
+
+        seen_names = set()
+        for s in students:
+            seen_names.add(s.name.strip().lower())
+            cls_name = s.class_ref.full_name if s.class_ref else 'Unassigned'
+            dept_code = s.class_ref.department.code if (s.class_ref and s.class_ref.department) else ''
+            sub_info = f"ID: {s.student_id} · Roll: {s.roll_number or '-'} · {cls_name}"
+
+            url = '#'
+            if current_user.role == 'admin':
+                url = url_for('admin.student_training')
+            elif current_user.role == 'hod':
+                url = url_for('hod.students')
+            elif current_user.role == 'teacher':
+                url = url_for('teacher.classes')
+            elif current_user.role == 'student':
+                url = url_for('student.dashboard')
+            elif current_user.role == 'director':
+                url = url_for('director.dashboard')
+
+            results.append({
+                'type': 'student',
+                'title': s.name,
+                'subtitle': sub_info,
+                'badge': s.branch or dept_code or 'Enrolled',
+                'url': url,
+                'icon': 'fa-graduation-cap'
+            })
+
+        # 2. Search Pending / Registered Student Applications
+        pending_students = PendingStudent.query.filter(
+            (PendingStudent.name.ilike(pattern)) |
+            (PendingStudent.email.ilike(pattern)) |
+            (PendingStudent.phone.ilike(pattern)) |
+            (PendingStudent.branch.ilike(pattern)) |
+            (PendingStudent.generated_reg_number.ilike(pattern))
+        ).limit(6).all()
+
+        for p in pending_students:
+            if p.name.strip().lower() in seen_names and p.status == 'verified':
+                continue
+            status_label = (p.status or 'pending').capitalize()
+            sub_info = f"Branch: {p.branch} · {p.email} · Application: {status_label}"
+
+            url = '#'
+            if current_user.role == 'admin':
+                url = url_for('admin.student_training')
+            elif current_user.role == 'hod':
+                url = url_for('hod.students')
+            elif current_user.role == 'teacher':
+                url = url_for('teacher.classes')
+            elif current_user.role == 'director':
+                url = url_for('director.dashboard')
+
+            results.append({
+                'type': 'pending_student',
+                'title': p.name,
+                'subtitle': sub_info,
+                'badge': f"App: {status_label}",
+                'url': url,
+                'icon': 'fa-id-card-clip'
+            })
+
+        # 3. Search Faculty / Teachers / HOD
+        staff_members = User.query.filter(
+            (User.role.in_(['teacher', 'hod', 'director'])) &
+            ((User.name.ilike(pattern)) | (User.username.ilike(pattern)) |
+             (User.department.ilike(pattern)) | (User.employee_id.ilike(pattern)) |
+             (User.email.ilike(pattern)))
+        ).limit(4).all()
+
+        for t in staff_members:
+            url = '#'
+            if current_user.role == 'admin':
+                url = url_for('admin.staff_log')
+            elif current_user.role == 'hod':
+                url = url_for('hod.faculty')
+            elif current_user.role == 'teacher':
+                url = url_for('teacher.dashboard')
+            elif current_user.role == 'director':
+                url = url_for('director.dashboard')
+
+            status_text = 'Active' if t.is_active_account else 'Pending Approval'
+            badge_role = t.role.upper()
+            results.append({
+                'type': 'faculty',
+                'title': t.name,
+                'subtitle': f"{t.display_designation} · {t.department or 'Faculty'} · ID: {t.employee_id or t.username} · {status_text}",
+                'badge': badge_role,
+                'url': url,
+                'icon': 'fa-chalkboard-user'
+            })
+
+        # 4. Search Classes & Divisions
+        classes = Class.query.filter(
+            (Class.name.ilike(pattern)) | (Class.section.ilike(pattern))
+        ).limit(4).all()
+
+        for c in classes:
+            dept_code = c.department.code if c.department else ''
+            url = '#'
+            if current_user.role == 'admin':
+                url = url_for('admin.dashboard')
+            elif current_user.role == 'hod':
+                url = url_for('hod.classes')
+            elif current_user.role == 'teacher':
+                url = url_for('teacher.classes')
+            elif current_user.role == 'director':
+                url = url_for('director.dashboard')
+
+            results.append({
+                'type': 'class',
+                'title': c.full_name,
+                'subtitle': f"{c.department.name if c.department else ''} · Year {c.year or 1}",
+                'badge': dept_code or 'Class',
+                'url': url,
+                'icon': 'fa-landmark'
+            })
+
+        # 5. Search Departments
+        depts = Department.query.filter(
+            (Department.name.ilike(pattern)) | (Department.code.ilike(pattern))
+        ).limit(3).all()
+
+        for d in depts:
+            url = '#'
+            if current_user.role == 'admin':
+                url = url_for('admin.dashboard')
+            elif current_user.role == 'hod':
+                url = url_for('hod.dashboard')
+            elif current_user.role == 'director':
+                url = url_for('director.dashboard')
+            else:
+                url = url_for('teacher.dashboard')
+
+            results.append({
+                'type': 'department',
+                'title': d.name,
+                'subtitle': f"Department Code: {d.code} · Year {d.year or 1}",
+                'badge': d.code,
+                'url': url,
+                'icon': 'fa-building-columns'
+            })
+
+        # 6. Search Subjects
+        subjects = Subject.query.filter(
+            (Subject.name.ilike(pattern)) | (Subject.code.ilike(pattern))
+        ).limit(4).all()
+
+        for subj in subjects:
+            cls_info = subj.class_ref.full_name if subj.class_ref else ''
+            t_info = subj.teacher.name if subj.teacher else 'Unassigned'
+            url = '#'
+            if current_user.role == 'teacher':
+                url = url_for('teacher.classes', subject_id=subj.id)
+            elif current_user.role == 'hod':
+                url = url_for('hod.classes')
+            elif current_user.role == 'admin':
+                url = url_for('admin.dashboard')
+            elif current_user.role == 'director':
+                url = url_for('director.dashboard')
+
+            results.append({
+                'type': 'subject',
+                'title': subj.name,
+                'subtitle': f"Code: {subj.code or '-'} · {cls_info} · Faculty: {t_info}",
+                'badge': subj.code or 'Subject',
+                'url': url,
+                'icon': 'fa-book-bookmark'
+            })
+
+        return jsonify({'results': results, 'total': len(results), 'query': query})
+
 
     with app.app_context():
         # Safe migration checks for schema extensions

@@ -143,13 +143,20 @@ def request_access():
         if existing:
             flash('Pending request already exists for this subject.', 'warning')
         else:
-            req = ApprovalRequest(teacher_id=current_user.id, subject_id=subject_id, class_id=class_id, message=message)
+            req = ApprovalRequest(teacher_id=current_user.id, subject_id=subject_id, class_id=class_id, note=message)
             db.session.add(req); db.session.commit()
             flash('Access request submitted successfully.', 'success')
         return redirect(url_for('teacher.dashboard'))
     classes = Class.query.all()
     my_requests = ApprovalRequest.query.filter_by(teacher_id=current_user.id).order_by(ApprovalRequest.created_at.desc()).all()
     return render_template('teacher/request_access.html', classes=classes, my_requests=my_requests)
+
+@teacher_bp.route('/api/class_subjects/<int:class_id>')
+@login_required
+@teacher_required
+def class_subjects_api(class_id):
+    subjects = Subject.query.filter_by(class_id=class_id).all()
+    return jsonify([{'id': s.id, 'name': s.name, 'code': s.code} for s in subjects])
 
 @teacher_bp.route('/classes')
 @teacher_bp.route('/classes/<int:subject_id>')
@@ -1020,7 +1027,8 @@ def monthly_report():
                 if pct < 75: below_75 += 1
                 student_summary.append({'student_id': s.student_id, 'name': s.name, 'present': present, 'absent': total - present, 'total': total, 'percentage': pct, 'grade': 'A' if pct >= 85 else 'B' if pct >= 75 else 'C' if pct >= 60 else 'F'})
             avg_present = sum(s['present'] for s in student_summary)
-            total_possible = len(students) * days_in_month
+            dates_conducted = len(set(r.date for r in month_records))
+            total_possible = len(students) * (dates_conducted if dates_conducted > 0 else days_in_month)
             avg_rate = round((avg_present / total_possible * 100) if total_possible else 0, 1)
             from collections import defaultdict; daily_counts = defaultdict(int)
             for r in month_records:

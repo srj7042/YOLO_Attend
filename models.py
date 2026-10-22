@@ -35,6 +35,10 @@ class User(UserMixin, db.Model):
         return ''.join(p[0].upper() for p in parts[:2])
 
     @property
+    def is_active(self):
+        return bool(self.is_active_account)
+
+    @property
     def display_designation(self):
         if self.designation and self.designation.strip():
             return self.designation.strip()

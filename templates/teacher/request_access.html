@@ -1,0 +1,196 @@
+{% extends "base.html" %}
+{% block title %}Request Subject Access — SmartAttend{% endblock %}
+{% block page_title %}Request Subject Access{% endblock %}
+
+{% block content %}
+<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px;">
+  <div>
+    <h1 style="font-family:var(--font-heading); font-size:24px; font-weight:800; color:var(--brand); margin-bottom:4px;">
+      Request Subject Access
+    </h1>
+    <p style="font-size:13px; color:var(--t2);">
+      Submit an approval request to the administration to mark attendance for a subject.
+    </p>
+  </div>
+  <a href="{{ url_for('teacher.lectures') }}" class="btn bs btn-sm">
+    <i class="fas fa-calendar-days"></i> Open Lecture Timetable Planner
+  </a>
+</div>
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+{% for cat, msg in messages %}
+  {% if cat == 'success' %}
+  <div style="margin-bottom:20px; background:rgba(45,168,79,.1); color:#2DA84F; border:1px solid rgba(45,168,79,.25); padding:12px 16px; border-radius:10px; font-size:13.5px; display:flex; align-items:center; gap:10px;">
+    <i class="fas fa-circle-check"></i> {{ msg }}
+  </div>
+  {% elif cat == 'warning' %}
+  <div style="margin-bottom:20px; background:rgba(245,158,11,.1); color:#D97706; border:1px solid rgba(245,158,11,.25); padding:12px 16px; border-radius:10px; font-size:13.5px; display:flex; align-items:center; gap:10px;">
+    <i class="fas fa-triangle-exclamation"></i> {{ msg }}
+  </div>
+  {% else %}
+  <div class="al al-err" style="margin-bottom:20px; background:#FEECEB; color:#E74C3C; border:1px solid rgba(231,76,60,.25); padding:12px 16px; border-radius:10px; font-size:13.5px; display:flex; align-items:center; gap:10px;">
+    <i class="fas fa-circle-xmark"></i> {{ msg }}
+  </div>
+  {% endif %}
+{% endfor %}
+{% endwith %}
+
+<div class="g2" style="align-items:start; gap:24px;">
+  <!-- Left Column: Request Form -->
+  <div class="card fu fu1">
+    <div class="c-hd">
+      <div>
+        <div class="c-title" style="font-size:16px;">New Access Request</div>
+        <div class="c-sub">Select the class and subject you teach</div>
+      </div>
+      <div class="sc-ico ip" style="margin-bottom:0; width:34px; height:34px;">
+        <i class="fas fa-key"></i>
+      </div>
+    </div>
+
+    <form method="POST" action="{{ url_for('teacher.request_access') }}" id="accessReqForm">
+      <div class="fg">
+        <label class="fl">Department &amp; Class Division</label>
+        <select name="class_id" id="classSelect" class="fc" onchange="loadSubjectsForClass(this.value)" required>
+          <option value="">-- Choose Class / Division --</option>
+          {% for cls in classes %}
+          <option value="{{ cls.id }}">{{ cls.full_name }} ({{ cls.department.code or cls.department.name }})</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="fg">
+        <label class="fl">Subject</label>
+        <select name="subject_id" id="subjectSelect" class="fc" required disabled>
+          <option value="">Select a class first...</option>
+        </select>
+        <div id="subjectHelp" style="font-size:11px; color:var(--t2); margin-top:4px;">
+          Subjects assigned to the selected class division will appear here.
+        </div>
+      </div>
+
+      <div class="fg">
+        <label class="fl">Request Note / Proposed Schedule (Optional)</label>
+        <textarea name="message" class="fc" rows="3" placeholder="e.g. Assigned to teach DSA Module 1-3 this semester on Tuesdays &amp; Thursdays." style="resize:vertical;"></textarea>
+      </div>
+
+      <button type="submit" class="btn bp" id="submitBtn" style="width:100%; justify-content:center; padding:12px;" disabled>
+        <i class="fas fa-paper-plane"></i> Submit Request to Admin
+      </button>
+    </form>
+
+    <div style="margin-top:20px; padding:14px; background:var(--glass); border:1px solid var(--b0); border-radius:12px; font-size:12px; color:var(--t1);">
+      <div style="font-weight:700; color:var(--brand); margin-bottom:4px; display:flex; align-items:center; gap:6px;">
+        <i class="fas fa-circle-info"></i> How does approval work?
+      </div>
+      Administrators review requests in the Staff Approvals console. Once approved, the subject immediately appears in your <strong>Mark Attendance</strong> and <strong>Classes</strong> views.
+    </div>
+  </div>
+
+  <!-- Right Column: My Past Requests -->
+  <div class="card fu fu2">
+    <div class="c-hd">
+      <div>
+        <div class="c-title" style="font-size:16px;">My Request History</div>
+        <div class="c-sub">Status of all submitted authorization requests</div>
+      </div>
+      <span class="badge bap">{{ my_requests|length }} Total</span>
+    </div>
+
+    {% if my_requests %}
+    <div style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr>
+            <th>Subject</th>
+            <th>Class</th>
+            <th>Date</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for req in my_requests %}
+          <tr>
+            <td>
+              <div style="font-weight:700; color:var(--t0);">{{ req.subject.name if req.subject else 'Subject #' ~ req.subject_id }}</div>
+              {% if req.subject and req.subject.code %}
+              <div style="font-size:11px; color:var(--t2); font-family:var(--fm);">{{ req.subject.code }}</div>
+              {% endif %}
+            </td>
+            <td style="font-size:12.5px; color:var(--t1);">
+              {{ req.class_ref.full_name if req.class_ref else '-' }}
+            </td>
+            <td style="font-size:12px; color:var(--t2);">
+              {{ req.created_at.strftime('%b %d, %Y') if req.created_at else '-' }}
+            </td>
+            <td>
+              {% if req.status == 'approved' %}
+              <span class="badge bag"><i class="fas fa-check-circle" style="font-size:9px;"></i> Approved</span>
+              {% elif req.status == 'rejected' %}
+              <span class="badge bar"><i class="fas fa-times-circle" style="font-size:9px;"></i> Rejected</span>
+              {% else %}
+              <span class="badge bay" style="background:rgba(245,158,11,.1); color:#D97706; border:1px solid rgba(245,158,11,.25);">
+                <i class="fas fa-hourglass-half" style="font-size:9px;"></i> Pending
+              </span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div style="text-align:center; padding:50px 20px; color:var(--t2);">
+      <div style="font-size:36px; margin-bottom:12px; opacity:0.4;">📋</div>
+      <div style="font-family:var(--fd); font-size:15px; font-weight:700; margin-bottom:4px; color:var(--t1);">No Requests Submitted Yet</div>
+      <div style="font-size:12.5px;">When you submit an access request, its live status will be tracked here.</div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<script>
+async function loadSubjectsForClass(classId) {
+  const select = document.getElementById('subjectSelect');
+  const submitBtn = document.getElementById('submitBtn');
+  const helpText = document.getElementById('subjectHelp');
+
+  if (!classId) {
+    select.innerHTML = '<option value="">Select a class first...</option>';
+    select.disabled = true;
+    submitBtn.disabled = true;
+    return;
+  }
+
+  select.innerHTML = '<option value="">Loading subjects...</option>';
+  select.disabled = true;
+
+  try {
+    const res = await fetch(`/teacher/api/class_subjects/${classId}`);
+    const subjects = await res.json();
+
+    if (subjects && subjects.length > 0) {
+      let html = '<option value="">-- Choose Subject --</option>';
+      subjects.forEach(s => {
+        const codeDisplay = s.code ? ` (${s.code})` : '';
+        html += `<option value="${s.id}">${s.name}${codeDisplay}</option>`;
+      });
+      select.innerHTML = html;
+      select.disabled = false;
+      submitBtn.disabled = false;
+      helpText.innerText = `${subjects.length} subject(s) available for this class.`;
+    } else {
+      select.innerHTML = '<option value="">No subjects registered in this class</option>';
+      select.disabled = true;
+      submitBtn.disabled = true;
+      helpText.innerText = 'Admin has not registered subjects for this class yet.';
+    }
+  } catch (err) {
+    select.innerHTML = '<option value="">Error loading subjects</option>';
+    select.disabled = true;
+    submitBtn.disabled = true;
+    helpText.innerText = 'Failed to fetch subjects. Please try again.';
+  }
+}
+</script>
+{% endblock %}
