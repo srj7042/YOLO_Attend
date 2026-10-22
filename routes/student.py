@@ -540,8 +540,8 @@ def serve_student_verification_photo(image_id):
     from models import StudentPhotoSubmissionImage, ClassTeacherAssignment
     img = StudentPhotoSubmissionImage.query.get_or_404(image_id)
 
-    # Permission check
-    is_owner = (current_user.role == 'student' and current_user.student_profile and current_user.student_profile.id == img.student_id)
+    cur_student = get_current_student()
+    is_owner = (current_user.role == 'student' and cur_student and cur_student.id == img.student_id)
     is_admin = (current_user.role == 'admin')
     is_teacher_authorized = False
 
@@ -584,7 +584,8 @@ def serve_student_verification_thumb(image_id):
     from utils.image_utils import get_or_create_thumbnail
     img = StudentPhotoSubmissionImage.query.get_or_404(image_id)
 
-    is_owner = (current_user.role == 'student' and current_user.student_profile and current_user.student_profile.id == img.student_id)
+    cur_student = get_current_student()
+    is_owner = (current_user.role == 'student' and cur_student and cur_student.id == img.student_id)
     is_admin = (current_user.role == 'admin')
     is_teacher_authorized = False
 

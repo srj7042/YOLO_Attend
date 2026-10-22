@@ -3,7 +3,7 @@ from flask_login import login_required, current_user
 from functools import wraps
 from models import (
     User, Class, Subject, Student, StudentTrainingImage, AttendanceRecord,
-    ApprovalRequest, Department, ClassTeacherAssignment, PhotoVerificationRequest,
+    ApprovalRequest, Department, ClassTeacherAssignment, SubjectTeacherAssignment, PhotoVerificationRequest,
     StudentPhotoSubmissionImage, PhotoReviewHistory, Notification, AuditLog
 )
 from extensions import db
@@ -36,12 +36,17 @@ def get_teacher_subjects():
     # 1. Direct assignments in Subject table
     assigned_subjects = Subject.query.filter_by(teacher_id=current_user.id).all() if hasattr(current_user, 'id') else []
     
-    # 2. Approved requests
+    # 2. SubjectTeacherAssignment (v4.0)
+    sta_assignments = SubjectTeacherAssignment.query.filter_by(teacher_id=current_user.id, is_active=True).all() if hasattr(current_user, 'id') else []
+
+    # 3. Approved requests
     approved_req_subjects = [Subject.query.get(sid) for sid in req_subject_ids if Subject.query.get(sid)]
     
     subj_dict = {}
     for s in assigned_subjects:
         if s: subj_dict[s.id] = s
+    for sta in sta_assignments:
+        if sta.subject: subj_dict[sta.subject.id] = sta.subject
     for s in approved_req_subjects:
         if s: subj_dict[s.id] = s
         
@@ -71,13 +76,8 @@ def dashboard():
     approved_requests = get_approved_reqs()
     pending_req = ApprovalRequest.query.filter_by(teacher_id=current_user.id, status='pending').count()
     
-    # Get subjects from approved requests
-    subject_ids = [r.subject_id for r in approved_requests]
-    # Also add subjects directly assigned to the teacher in the Subject table
-    assigned_subject_ids = [s.id for s in current_user.subjects]
-    
-    all_subject_ids = list(set(subject_ids + assigned_subject_ids))
-    subjects = Subject.query.filter(Subject.id.in_(all_subject_ids or [0])).all()
+    subjects = get_teacher_subjects()
+    all_subject_ids = [s.id for s in subjects]
     
     from datetime import timedelta
     today = date.today()
@@ -163,11 +163,8 @@ def class_subjects_api(class_id):
 @login_required
 @teacher_required
 def classes(subject_id=None):
-    approved_requests = get_approved_reqs()
-    subject_ids = [r.subject_id for r in approved_requests]
-    assigned_subject_ids = [s.id for s in current_user.subjects]
-    all_subject_ids = list(set(subject_ids + assigned_subject_ids))
-    subjects = Subject.query.filter(Subject.id.in_(all_subject_ids or [0])).all()
+    subjects = get_teacher_subjects()
+    all_subject_ids = [s.id for s in subjects]
 
     if not subject_id and subjects:
         return redirect(url_for('teacher.classes', subject_id=subjects[0].id))
@@ -322,11 +319,16 @@ def add_student(subject_id):
 @teacher_required
 def edit_student(student_id):
     student = Student.query.get_or_404(student_id)
-    student.name = request.form.get('name')
-    student.student_id = request.form.get('student_id')
-    student.roll_number = request.form.get('roll_number')
-    student.email = request.form.get('email')
-    student.address = request.form.get('address')
+    if request.form.get('name'):
+        student.name = request.form.get('name').strip()
+    if request.form.get('student_id'):
+        student.student_id = request.form.get('student_id').strip()
+    if request.form.get('roll_number') is not None:
+        student.roll_number = request.form.get('roll_number').strip()
+    if request.form.get('email') is not None:
+        student.email = request.form.get('email').strip()
+    if request.form.get('address') is not None:
+        student.address = request.form.get('address').strip()
     db.session.commit()
     flash(f'Student {student.name} updated.', 'success')
     return redirect(request.referrer or url_for('teacher.classes'))
@@ -985,10 +987,10 @@ def delete_session():
 @login_required
 @teacher_required
 def export_records():
-    approved_requests = get_approved_reqs()
-    approved_subject_ids = [r.subject_id for r in approved_requests]
+    teacher_subjects = get_teacher_subjects()
+    teacher_subject_ids = [s.id for s in teacher_subjects]
     selected_subject_id = request.args.get('subject_id', type=int)
-    if not selected_subject_id or selected_subject_id not in approved_subject_ids:
+    if not selected_subject_id or selected_subject_id not in teacher_subject_ids:
         flash('Invalid subject.', 'error'); return redirect(url_for('teacher.records'))
     subject = Subject.query.get(selected_subject_id)
     students = Student.query.filter_by(class_id=subject.class_id).all()
@@ -1007,9 +1009,7 @@ def export_records():
 @login_required
 @teacher_required
 def monthly_report():
-    approved_requests = get_approved_reqs()
-    approved_subject_ids = [r.subject_id for r in approved_requests]
-    approved_subjects = Subject.query.filter(Subject.id.in_(approved_subject_ids)).all() if approved_subject_ids else []
+    approved_subjects = get_teacher_subjects()
     selected_subject_id = request.args.get('subject_id', type=int); month_str = request.args.get('month')
     report_data = None; heatmap_data = {}; student_summary = []
     if selected_subject_id and month_str:
