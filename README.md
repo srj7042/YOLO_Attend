@@ -16,7 +16,7 @@
 ## 👤 Repository Owner & Maintainer
 - **Owners**:
 - **Suraj Jaiswal** ([@srj7042](https://github.com/srj7042))
-- **Sujal Kumars** ([@sujalkumar1029-gif](https://github.com/sujalkumar1029-gif))
+- **Sujal Kumar** ([@sujalkumar1029-gif](https://github.com/sujalkumar1029-gif))
 - **Repository**: [https://github.com/srj7042/YOLO_Attend.git](https://github.com/srj7042/YOLO_Attend.git)
 
 ---
