@@ -1,0 +1,491 @@
+{% extends "base.html" %}
+{% block title %}My Face Photos — SmartAttend{% endblock %}
+{% block page_title %}Face Photo Verification{% endblock %}
+
+{% block content %}
+<div class="fu fu1" style="max-width:1200px; margin:0 auto;">
+
+  <!-- Page Header -->
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:24px; flex-wrap:wrap; gap:16px;">
+    <div>
+      <h1 style="font-family:var(--font-heading); font-size:26px; font-weight:800; color:var(--t0); margin-bottom:4px; display:flex; align-items:center; gap:10px;">
+        <i class="fas fa-id-badge" style="color:var(--brand);"></i> Biometric Face Verification
+      </h1>
+      <div style="font-size:13.5px; color:var(--t2);">
+        Upload and verify your official face photographs for YOLOv8 &amp; FaceNet AI attendance recognition.
+      </div>
+    </div>
+    
+    <div style="display:flex; align-items:center; gap:10px;">
+      <a href="{{ url_for('student.dashboard') }}" class="btn bs btn-sm">
+        <i class="fas fa-arrow-left"></i> Back to Dashboard
+      </a>
+      {% if current_status in ('DRAFT', 'RESUBMISSION_REQUIRED', 'NOT_SUBMITTED') %}
+      <a href="#upload-section" class="btn bp btn-sm">
+        <i class="fas fa-upload"></i> Upload / Add Photos
+      </a>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Authoritative Student Identity Card -->
+  <div class="card fu fu1" style="margin-bottom:24px; background:linear-gradient(135deg, var(--bg1), var(--bg2)); border-left:4px solid var(--brand);">
+    <div style="display:flex; align-items:center; gap:20px; flex-wrap:wrap;">
+      <div style="position:relative;">
+        <img src="{{ url_for('student.get_photo') }}" alt="{{ student.name }}" style="width:80px; height:80px; border-radius:50%; object-fit:cover; border:3px solid var(--brand); box-shadow:0 4px 14px rgba(0,0,0,0.12);">
+        <div style="position:absolute; bottom:0; right:0; width:22px; height:22px; border-radius:50%; background:var(--green); border:2px solid #fff; display:flex; align-items:center; justify-content:center; font-size:10px; color:#fff;" title="Verified Profile">
+          <i class="fas fa-check"></i>
+        </div>
+      </div>
+
+      <div style="flex:1; min-width:240px;">
+        <div style="display:flex; align-items:center; gap:12px; margin-bottom:6px; flex-wrap:wrap;">
+          <h2 style="font-family:var(--font-heading); font-size:22px; font-weight:800; color:var(--t0); margin:0;">{{ student.name }}</h2>
+          <!-- Canonical Status Badge -->
+          {% if current_status == 'TEACHER_APPROVED' %}
+            <span class="badge bag"><i class="fas fa-check-circle"></i> Teacher Approved</span>
+          {% elif current_status == 'PENDING_TEACHER' %}
+            {% if latest_req and latest_req.pending_assignment %}
+              <span class="badge" style="background:#FFF3CD; color:#856404; border:1px solid #FFEEBA;"><i class="fas fa-hourglass-half"></i> Pending Teacher Assignment</span>
+            {% else %}
+              <span class="badge" style="background:#EBF5FB; color:#2E86C1; border:1px solid #AED6F1;"><i class="fas fa-clock"></i> Under Teacher Review</span>
+            {% endif %}
+          {% elif current_status == 'RESUBMISSION_REQUIRED' %}
+            <span class="badge bar"><i class="fas fa-triangle-exclamation"></i> Resubmission Required</span>
+          {% elif current_status == 'REJECTED' %}
+            <span class="badge bar"><i class="fas fa-times-circle"></i> Submission Rejected</span>
+          {% else %}
+            <span class="badge bagr"><i class="fas fa-file-pen"></i> Draft / Not Submitted</span>
+          {% endif %}
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px 16px; font-size:13px; color:var(--t1); margin-top:10px;">
+          <div><strong style="color:var(--t2);">Roll Number:</strong> {{ student.roll_number or 'Unassigned' }}</div>
+          <div><strong style="color:var(--t2);">Student ID:</strong> {{ student.student_id or student.registration_number }}</div>
+          <div><strong style="color:var(--t2);">Class &amp; Div:</strong> {{ cls.full_name if cls else 'Unassigned' }}</div>
+          <div><strong style="color:var(--t2);">Department:</strong> {{ dept.name if dept else (student.branch or 'N/A') }}</div>
+          <div>
+            <strong style="color:var(--t2);">Class Teacher:</strong> 
+            {% if class_teacher %}
+              <span style="font-weight:600; color:var(--brand);">{{ class_teacher.name }}</span>
+            {% else %}
+              <span style="color:var(--red); font-style:italic;">Not Assigned Yet</span>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Prominent Status Banner & Feedback Alert -->
+  {% if current_status == 'RESUBMISSION_REQUIRED' %}
+  <div class="card fu fu2" style="background:#FFF5F5; border:1.5px solid #FEB2B2; margin-bottom:24px; padding:20px 24px;">
+    <div style="display:flex; align-items:flex-start; gap:16px;">
+      <div style="width:40px; height:40px; border-radius:50%; background:#FED7D7; color:#C53030; display:flex; align-items:center; justify-content:center; font-size:18px; flex-shrink:0;">
+        <i class="fas fa-circle-exclamation"></i>
+      </div>
+      <div style="flex:1;">
+        <h3 style="font-family:var(--font-heading); font-size:17px; font-weight:800; color:#9B2C2C; margin-bottom:6px;">
+          Action Required: Photos Must Be Resubmitted
+        </h3>
+        <div style="font-size:13.5px; color:#742A2A; margin-bottom:12px; line-height:1.5;">
+          Your Class Teacher reviewed your photo submission on 
+          <strong>{{ latest_req.reviewed_at.strftime('%d %b %Y, %H:%M') if latest_req and latest_req.reviewed_at else 'recently' }}</strong> 
+          and requested you to upload corrected photos.
+        </div>
+        
+        <!-- Teacher Comment Box -->
+        {% if latest_req and latest_req.latest_feedback %}
+        <div style="background:#fff; border-left:4px solid #E53E3E; border-radius:6px; padding:12px 16px; margin-bottom:14px; box-shadow:0 1px 3px rgba(0,0,0,0.05);">
+          <div style="font-size:11.5px; font-weight:700; color:#C53030; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:4px;">
+            Class Teacher Feedback ({{ latest_req.latest_feedback.teacher.name if latest_req.latest_feedback.teacher else 'Teacher' }}):
+          </div>
+          <div style="font-size:13.5px; color:var(--t0); font-weight:500;">
+            "{{ latest_req.latest_feedback.comments }}"
+          </div>
+        </div>
+        {% endif %}
+
+        <div style="font-size:13px; color:#742A2A;">
+          Please review the guidelines below, delete any flagged unsuitable photos, upload new clear frontal photos, and click <strong>Submit for Verification</strong>.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  {% elif current_status == 'PENDING_TEACHER' %}
+  <div class="card fu fu2" style="background:#F0F9FF; border:1.5px solid #BAE6FD; margin-bottom:24px; padding:20px 24px;">
+    <div style="display:flex; align-items:flex-start; gap:16px;">
+      <div style="width:40px; height:40px; border-radius:50%; background:#E0F2FE; color:#0284C7; display:flex; align-items:center; justify-content:center; font-size:18px; flex-shrink:0;">
+        <i class="fas fa-hourglass-half"></i>
+      </div>
+      <div style="flex:1;">
+        <h3 style="font-family:var(--font-heading); font-size:17px; font-weight:800; color:#0369A1; margin-bottom:6px;">
+          Submission Under Review
+        </h3>
+        {% if latest_req and latest_req.pending_assignment %}
+        <div style="font-size:13.5px; color:#075985; line-height:1.5;">
+          Your photos were submitted on <strong>{{ latest_req.submitted_at.strftime('%d %b %Y, %H:%M') if latest_req and latest_req.submitted_at else 'recently' }}</strong>. 
+          Your class currently does not have an assigned Class Teacher. The verification request has been safely queued and will automatically appear for review once the department assigns your Class Teacher.
+        </div>
+        {% else %}
+        <div style="font-size:13.5px; color:#075985; line-height:1.5;">
+          Your photo verification request (Version {{ latest_req.version if latest_req else '1' }}) was submitted on 
+          <strong>{{ latest_req.submitted_at.strftime('%d %b %Y, %H:%M') if latest_req and latest_req.submitted_at else 'recently' }}</strong>. 
+          It is currently awaiting review by your Class Teacher <strong>{{ class_teacher.name if class_teacher else 'Assigned Teacher' }}</strong>. 
+          Image modifications are temporarily locked while under review.
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  {% elif current_status == 'TEACHER_APPROVED' %}
+  <div class="card fu fu2" style="background:#F0FDF4; border:1.5px solid #BBF7D0; margin-bottom:24px; padding:20px 24px;">
+    <div style="display:flex; align-items:flex-start; gap:16px;">
+      <div style="width:40px; height:40px; border-radius:50%; background:#DCFCE7; color:#16A34A; display:flex; align-items:center; justify-content:center; font-size:18px; flex-shrink:0;">
+        <i class="fas fa-shield-check"></i>
+      </div>
+      <div style="flex:1;">
+        <h3 style="font-family:var(--font-heading); font-size:17px; font-weight:800; color:#166534; margin-bottom:6px;">
+          Face Photos Verified &amp; Approved
+        </h3>
+        <div style="font-size:13.5px; color:#14532D; line-height:1.5;">
+          Your face photos were officially verified and approved by Class Teacher 
+          <strong>{{ latest_req.reviewer.name if latest_req and latest_req.reviewer else 'Class Teacher' }}</strong> 
+          on <strong>{{ latest_req.reviewed_at.strftime('%d %b %Y') if latest_req and latest_req.reviewed_at else 'recently' }}</strong>. 
+          These images are authorized for AI recognition in daily lecture attendance sessions.
+        </div>
+        {% if latest_req and latest_req.latest_feedback and latest_req.latest_feedback.comments %}
+        <div style="font-size:12.5px; color:#15803D; margin-top:6px; font-style:italic;">
+          Teacher Note: "{{ latest_req.latest_feedback.comments }}"
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  {% elif current_status == 'REJECTED' %}
+  <div class="card fu fu2" style="background:#FFF5F5; border:1.5px solid #FEB2B2; margin-bottom:24px; padding:20px 24px;">
+    <div style="display:flex; align-items:flex-start; gap:16px;">
+      <div style="width:40px; height:40px; border-radius:50%; background:#FED7D7; color:#C53030; display:flex; align-items:center; justify-content:center; font-size:18px; flex-shrink:0;">
+        <i class="fas fa-circle-xmark"></i>
+      </div>
+      <div style="flex:1;">
+        <h3 style="font-family:var(--font-heading); font-size:17px; font-weight:800; color:#9B2C2C; margin-bottom:6px;">
+          Photo Submission Rejected
+        </h3>
+        <div style="font-size:13.5px; color:#742A2A; margin-bottom:10px;">
+          Your photos were rejected because they did not satisfy institutional verification requirements.
+        </div>
+        {% if latest_req and latest_req.latest_feedback %}
+        <div style="background:#fff; border-left:4px solid #E53E3E; border-radius:6px; padding:10px 14px; margin-bottom:12px;">
+          <div style="font-size:11.5px; font-weight:700; color:#C53030; text-transform:uppercase;">Reason:</div>
+          <div style="font-size:13px; color:var(--t0);">"{{ latest_req.latest_feedback.comments }}"</div>
+        </div>
+        {% endif %}
+        <div style="font-size:13px; color:#742A2A;">
+          You can start a fresh submission below by uploading new, compliant face photos.
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Uploaded Photos Grid -->
+  <div class="card fu fu2" style="margin-bottom:24px;">
+    <div class="c-hd">
+      <div>
+        <div class="c-title" style="font-size:16px;">
+          Uploaded Face Photos 
+          <span style="font-size:12px; font-weight:500; color:var(--t2); margin-left:6px;">
+            ({{ latest_req.images|length if latest_req else 0 }} of 2–4 recommended)
+          </span>
+        </div>
+        <div class="c-sub">Every image is associated with your student record and protected by access control.</div>
+      </div>
+
+      <!-- Submit Button (active in DRAFT or RESUBMISSION_REQUIRED) -->
+      {% if current_status in ('DRAFT', 'RESUBMISSION_REQUIRED', 'NOT_SUBMITTED') and latest_req and latest_req.images|length > 0 %}
+      <form action="{{ url_for('student.submit_verification_request') }}" method="POST" style="margin:0;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn bp btn-sm" onclick="return confirm('Are you sure you want to submit your uploaded face photos for Class Teacher verification?');">
+          <i class="fas fa-paper-plane"></i> Submit for Verification
+        </button>
+      </form>
+      {% endif %}
+    </div>
+
+    {% if not latest_req or latest_req.images|length == 0 %}
+    <div style="text-align:center; padding:40px 20px; color:var(--t2);">
+      <i class="fas fa-camera" style="font-size:42px; opacity:0.3; margin-bottom:12px; display:block;"></i>
+      <div style="font-size:15px; font-weight:600; color:var(--t1);">No face photos uploaded yet</div>
+      <div style="font-size:13px; max-width:400px; margin:6px auto 16px;">
+        Upload 2–4 clear, front-facing face photos below so your Class Teacher can verify your profile.
+      </div>
+    </div>
+    {% else %}
+    <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:16px;">
+      {% for img in latest_req.images %}
+      <div class="card" style="padding:10px; border-radius:12px; background:var(--bg0); position:relative; overflow:hidden; border:{{ '2px solid var(--red)' if img.is_flagged_for_resubmission else '1px solid var(--b0)' }};">
+        
+        <!-- Flag Badge if teacher flagged this specific photo -->
+        {% if img.is_flagged_for_resubmission %}
+        <div style="position:absolute; top:6px; left:6px; z-index:2; background:var(--red); color:#fff; font-size:10px; font-weight:700; padding:2px 8px; border-radius:10px; box-shadow:0 2px 6px rgba(0,0,0,0.2);">
+          <i class="fas fa-triangle-exclamation"></i> Flagged
+        </div>
+        {% elif img.status == 'APPROVED' %}
+        <div style="position:absolute; top:6px; left:6px; z-index:2; background:var(--green); color:#fff; font-size:10px; font-weight:700; padding:2px 8px; border-radius:10px; box-shadow:0 2px 6px rgba(0,0,0,0.2);">
+          <i class="fas fa-check"></i> Approved
+        </div>
+        {% endif %}
+
+        <!-- Delete button if in Draft or Resubmission state -->
+        {% if current_status in ('DRAFT', 'RESUBMISSION_REQUIRED') %}
+        <form action="{{ url_for('student.delete_verification_photo', image_id=img.id) }}" method="POST" style="position:absolute; top:6px; right:6px; z-index:2; margin:0;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="bico" style="width:28px; height:28px; background:rgba(255,255,255,0.9); color:var(--red); border:none; box-shadow:0 2px 6px rgba(0,0,0,0.2);" title="Delete photo" onclick="return confirm('Remove this photo?');">
+            <i class="fas fa-trash-can" style="font-size:12px;"></i>
+          </button>
+        </form>
+        {% endif %}
+
+        <!-- Thumbnail Image -->
+        <div style="width:100%; height:190px; border-radius:8px; overflow:hidden; background:#000; cursor:pointer;" onclick="openImageModal('{{ url_for('student.serve_student_verification_photo', image_id=img.id) }}')">
+          <img src="{{ url_for('student.serve_student_verification_thumb', image_id=img.id) }}" alt="Face photo" style="width:100%; height:100%; object-fit:cover; transition:transform 0.2s;" onmouseover="this.style.transform='scale(1.05)'" onmouseout="this.style.transform='scale(1)'">
+        </div>
+
+        <div style="margin-top:8px; font-size:11.5px; color:var(--t2); display:flex; justify-content:space-between; align-items:center;">
+          <span>{{ img.uploaded_at.strftime('%d %b, %H:%M') if img.uploaded_at else '' }}</span>
+          <span style="font-family:var(--font-mono); font-size:10.5px;">Photo #{{ loop.index }}</span>
+        </div>
+
+        {% if img.flag_reason %}
+        <div style="margin-top:6px; font-size:11px; color:var(--red); font-weight:600; line-height:1.3;">
+          Note: {{ img.flag_reason }}
+        </div>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Upload Photos Section -->
+  {% if current_status in ('DRAFT', 'RESUBMISSION_REQUIRED', 'NOT_SUBMITTED', 'REJECTED') %}
+  <div class="card fu fu3" id="upload-section" style="margin-bottom:24px;">
+    <div class="c-hd">
+      <div>
+        <div class="c-title" style="font-size:16px;">
+          <i class="fas fa-cloud-arrow-up" style="color:var(--brand); margin-right:6px;"></i>
+          Upload Face Photos
+        </div>
+        <div class="c-sub">Please adhere to the verification guidelines for optimal AI face recognition.</div>
+      </div>
+    </div>
+
+    <!-- Guidelines Accordion / Box -->
+    <div style="background:var(--bg0); border-radius:12px; padding:16px 20px; margin-bottom:20px; border:1px solid var(--b0);">
+      <div style="font-weight:700; font-size:13px; color:var(--t0); margin-bottom:8px; display:flex; align-items:center; gap:8px;">
+        <i class="fas fa-lightbulb" style="color:var(--gold);"></i> Quality Requirements (Strictly Validated):
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px; font-size:12.5px; color:var(--t1);">
+        <div><i class="fas fa-check" style="color:var(--green); margin-right:6px;"></i><strong>Single Student Only:</strong> Exactly 1 face in the frame.</div>
+        <div><i class="fas fa-check" style="color:var(--green); margin-right:6px;"></i><strong>Front-Facing:</strong> Look straight at the camera.</div>
+        <div><i class="fas fa-check" style="color:var(--green); margin-right:6px;"></i><strong>Clear Lighting:</strong> Avoid heavy shadows or backlighting.</div>
+        <div><i class="fas fa-check" style="color:var(--green); margin-right:6px;"></i><strong>Sharp Focus:</strong> Blur detection rejects unsharp images.</div>
+        <div><i class="fas fa-check" style="color:var(--green); margin-right:6px;"></i><strong>Format:</strong> PNG, JPG, JPEG, WEBP (Max 10MB each).</div>
+        <div><i class="fas fa-check" style="color:var(--green); margin-right:6px;"></i><strong>Recommended:</strong> 2 to 4 photos under natural room lighting.</div>
+      </div>
+    </div>
+
+    <!-- Upload Form with Drag and Drop -->
+    <form action="{{ url_for('student.upload_verification_photos') }}" method="POST" enctype="multipart/form-data" id="photoUploadForm">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <div class="fdrop" id="dropZone" onclick="document.getElementById('photoInput').click()">
+        <input type="file" name="photos" id="photoInput" multiple accept=".png,.jpg,.jpeg,.webp" style="display:none;" onchange="handleFileSelect(event)">
+        <i class="fas fa-images" style="font-size:36px; color:var(--brand); margin-bottom:12px; display:block;"></i>
+        <div style="font-size:15px; font-weight:700; color:var(--t0); margin-bottom:4px;">
+          Click to Browse or Drag &amp; Drop Face Photos
+        </div>
+        <div style="font-size:12.5px; color:var(--t2);">
+          Select 2 to 4 clear photos from different angles (frontal, slight left, slight right). Max 5 photos.
+        </div>
+      </div>
+
+      <!-- Selected Files Preview Container -->
+      <div id="filePreviewList" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); gap:12px; margin-top:16px;"></div>
+
+      <div style="margin-top:18px; display:flex; justify-content:flex-end; gap:12px;">
+        <button type="button" class="btn bs" onclick="resetUploadForm()">Clear</button>
+        <button type="submit" class="btn bp" id="btnUpload" disabled>
+          <i class="fas fa-upload"></i> Upload Photo(s)
+        </button>
+      </div>
+    </form>
+  </div>
+  {% endif %}
+
+  <!-- Submission & Review History Timeline -->
+  {% if history_reqs and history_reqs|length > 0 %}
+  <div class="card fu fu3">
+    <div class="c-hd">
+      <div>
+        <div class="c-title" style="font-size:16px;">Verification History &amp; Audit Trail</div>
+        <div class="c-sub">Chronological record of your submissions and teacher evaluations.</div>
+      </div>
+    </div>
+
+    <div style="position:relative; padding-left:24px; border-left:2px solid var(--b0); margin-left:12px;">
+      {% for req_item in history_reqs %}
+      <div style="margin-bottom:24px; position:relative;">
+        <!-- Timeline node dot -->
+        <div style="position:absolute; left:-31px; top:2px; width:14px; height:14px; border-radius:50%; background:{{ 'var(--green)' if req_item.status == 'TEACHER_APPROVED' else 'var(--red)' if req_item.status in ('RESUBMISSION_REQUIRED', 'REJECTED') else 'var(--brand)' }}; border:3px solid var(--bg1); box-shadow:0 0 0 2px var(--b0);"></div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:4px;">
+          <div style="font-size:14px; font-weight:700; color:var(--t0);">
+            Version {{ req_item.version }} Submission 
+            <span style="font-size:12px; font-weight:500; color:var(--t2);">({{ req_item.images|length }} photos)</span>
+          </div>
+          <span style="font-size:12px; color:var(--t2);">
+            {{ req_item.submitted_at.strftime('%d %b %Y, %H:%M') if req_item.submitted_at else req_item.created_at.strftime('%d %b %Y, %H:%M') }}
+          </span>
+        </div>
+
+        <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">
+          <span style="font-size:12px; color:var(--t1);">Status:</span>
+          {% if req_item.status == 'TEACHER_APPROVED' %}
+            <span class="badge bag">Approved</span>
+          {% elif req_item.status == 'PENDING_TEACHER' %}
+            <span class="badge" style="background:#EBF5FB; color:#2E86C1;">Under Review</span>
+          {% elif req_item.status == 'RESUBMISSION_REQUIRED' %}
+            <span class="badge bar">Resubmission Requested</span>
+          {% elif req_item.status == 'REJECTED' %}
+            <span class="badge bar">Rejected</span>
+          {% else %}
+            <span class="badge bagr">Draft</span>
+          {% endif %}
+          
+          {% if req_item.reviewer %}
+          <span style="font-size:12px; color:var(--t2);">Reviewed by <strong>{{ req_item.reviewer.name }}</strong></span>
+          {% endif %}
+        </div>
+
+        <!-- Reviewer comments for this version -->
+        {% for h in req_item.review_history %}
+        <div style="background:var(--bg0); border-radius:8px; padding:10px 14px; margin-top:8px; border:1px solid var(--b0); font-size:13px;">
+          <div style="font-weight:600; color:var(--t0); margin-bottom:2px;">
+            <i class="fas fa-comment-dots" style="color:var(--brand); margin-right:6px;"></i>
+            Teacher Feedback ({{ h.teacher.name if h.teacher else 'Teacher' }}):
+          </div>
+          <div style="color:var(--t1);">"{{ h.comments }}"</div>
+          <div style="font-size:11px; color:var(--t2); margin-top:4px;">{{ h.created_at.strftime('%d %b %Y, %H:%M') }}</div>
+        </div>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+</div>
+
+<!-- High-Res Modal / Lightbox -->
+<div class="mbg" id="imageModal" onclick="closeImageModal()">
+  <div class="modal" style="max-width:600px; padding:16px; background:var(--bg1);" onclick="event.stopPropagation()">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+      <div style="font-family:var(--font-heading); font-size:16px; font-weight:700; color:var(--t0);">Photo Inspection</div>
+      <button class="bico" onclick="closeImageModal()" style="border:none;"><i class="fas fa-times"></i></button>
+    </div>
+    <div style="text-align:center; background:#000; border-radius:12px; overflow:hidden; max-height:70vh; display:flex; align-items:center; justify-content:center;">
+      <img id="modalImg" src="" alt="Full preview" style="max-width:100%; max-height:70vh; object-fit:contain;">
+    </div>
+  </div>
+</div>
+
+<script>
+function openImageModal(url) {
+  document.getElementById('modalImg').src = url;
+  document.getElementById('imageModal').classList.add('open');
+}
+function closeImageModal() {
+  document.getElementById('imageModal').classList.remove('open');
+}
+
+// Client-side file preview & validation
+function handleFileSelect(e) {
+  const files = e.target.files;
+  const previewList = document.getElementById('filePreviewList');
+  const btn = document.getElementById('btnUpload');
+  previewList.replaceChildren();
+
+  if (!files || files.length === 0) {
+    if (btn) btn.disabled = true;
+    return;
+  }
+
+  if (files.length > 5) {
+    alert("You can select at most 5 photos at a time.");
+    e.target.value = '';
+    if (btn) btn.disabled = true;
+    return;
+  }
+
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    const card = document.createElement('div');
+    card.style.cssText = 'border:1px solid var(--b0); border-radius:8px; padding:8px; background:var(--bg1); text-align:center;';
+
+    const img = document.createElement('img');
+    img.style.cssText = 'width:100%; height:110px; object-fit:cover; border-radius:6px; margin-bottom:6px;';
+    img.src = URL.createObjectURL(file);
+
+    const name = document.createElement('div');
+    name.style.cssText = 'font-size:11px; color:var(--t1); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
+    name.textContent = file.name;
+
+    const size = document.createElement('div');
+    size.style.cssText = 'font-size:10px; color:var(--t2);';
+    size.textContent = (file.size / 1024).toFixed(0) + ' KB';
+
+    card.appendChild(img);
+    card.appendChild(name);
+    card.appendChild(size);
+    previewList.appendChild(card);
+  }
+
+  if (btn) btn.disabled = false;
+}
+
+function resetUploadForm() {
+  document.getElementById('photoInput').value = '';
+  document.getElementById('filePreviewList').replaceChildren();
+  const btn = document.getElementById('btnUpload');
+  if (btn) btn.disabled = true;
+}
+
+// Drag & drop support
+const dropZone = document.getElementById('dropZone');
+if (dropZone) {
+  ['dragenter', 'dragover'].forEach(eventName => {
+    dropZone.addEventListener(eventName, (e) => {
+      e.preventDefault();
+      dropZone.classList.add('drag');
+    }, false);
+  });
+  ['dragleave', 'drop'].forEach(eventName => {
+    dropZone.addEventListener(eventName, (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('drag');
+    }, false);
+  });
+  dropZone.addEventListener('drop', (e) => {
+    const dt = e.dataTransfer;
+    const files = dt.files;
+    document.getElementById('photoInput').files = files;
+    handleFileSelect({ target: { files: files } });
+  });
+}
+</script>
+{% endblock %}

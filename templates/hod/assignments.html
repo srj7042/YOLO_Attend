@@ -1,0 +1,421 @@
+{% extends "base.html" %}
+{% block title %}Faculty & Class Teacher Allotments — SmartAttend{% endblock %}
+{% block page_title %}Faculty Allotments{% endblock %}
+
+{% block content %}
+<div class="fu fu1" style="max-width:1250px; margin:0 auto;">
+
+  <!-- Header Banner -->
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:24px; flex-wrap:wrap; gap:16px;">
+    <div>
+      <h1 style="font-family:var(--fd); font-size:26px; font-weight:800; color:var(--t0); margin-bottom:4px; display:flex; align-items:center; gap:10px;">
+        <i class="fas fa-user-check" style="color:var(--brand);"></i> Faculty &amp; Class Teacher Allotments
+      </h1>
+      <div style="font-size:13.5px; color:var(--t2);">
+        <i class="fas fa-building-user" style="color:var(--brand);"></i> Department of {{ dept.name }} ({{ dept.code }})
+      </div>
+    </div>
+
+    <div style="display:flex; align-items:center; gap:10px;">
+      <button class="btn bp btn-sm" onclick="openCtModal()">
+        <i class="fas fa-crown"></i> Allot Class Teacher
+      </button>
+      <button class="btn bs btn-sm" onclick="openStModal()">
+        <i class="fas fa-book-bookmark"></i> Allot Subject Faculty
+      </button>
+    </div>
+  </div>
+
+  <!-- Educational Delegation Architecture Alert -->
+  <div class="al al-info fu fu1" style="margin-bottom:22px; border-radius:12px; padding:14px 18px;">
+    <i class="fas fa-diagram-project" style="font-size:18px; margin-right:6px; flex-shrink:0;"></i>
+    <div>
+      <strong style="color:var(--brand); font-weight:700;">Academic Governance Delegation Model:</strong>
+      <span style="font-size:13px; color:var(--t1);">
+        As HOD, allot an active faculty member as the <strong>Class Teacher</strong> for each class division. The designated Class Teacher is automatically empowered with administrative authority to allot subject-wise faculty to that class.
+      </span>
+    </div>
+  </div>
+
+  <!-- KPI Metric Cards -->
+  {% set total_cls = classes|length %}
+  {% set assigned_ct_cls = classes|selectattr('current_class_teacher')|list|length %}
+  {% set missing_ct_cls = total_cls - assigned_ct_cls %}
+  <div class="sg fu fu2" style="margin-bottom:24px;">
+    <div class="sc">
+      <div class="sc-glow" style="background:var(--brand);"></div>
+      <div class="sc-ico ip"><i class="fas fa-users-rectangle"></i></div>
+      <div class="sc-val">{{ total_cls }}</div>
+      <div class="sc-lbl">Total Classes</div>
+    </div>
+    <div class="sc">
+      <div class="sc-glow" style="background:var(--green);"></div>
+      <div class="sc-ico ig"><i class="fas fa-circle-check"></i></div>
+      <div class="sc-val">{{ assigned_ct_cls }}</div>
+      <div class="sc-lbl">Class Teachers Allotted</div>
+    </div>
+    <div class="sc">
+      <div class="sc-glow" style="background:var(--red);"></div>
+      <div class="sc-ico ir"><i class="fas fa-triangle-exclamation"></i></div>
+      <div class="sc-val">{{ missing_ct_cls }}</div>
+      <div class="sc-lbl">Missing Class Teacher</div>
+    </div>
+    <div class="sc">
+      <div class="sc-glow" style="background:var(--brand-l);"></div>
+      <div class="sc-ico ic"><i class="fas fa-chalkboard-user"></i></div>
+      <div class="sc-val">{{ eligible_faculty|length }}</div>
+      <div class="sc-lbl">Active Faculty Members</div>
+    </div>
+  </div>
+
+  <!-- Navigation Tabs -->
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; flex-wrap:wrap; gap:12px;">
+    <div style="display:flex; gap:8px;">
+      <a href="{{ url_for('hod.assignments', tab='class-teacher', year=selected_year) }}"
+         class="btn {{ 'bp' if active_tab == 'class-teacher' else 'bs' }} btn-sm">
+        <i class="fas fa-crown"></i> Class Teacher Allotments ({{ assigned_ct_cls }}/{{ total_cls }})
+      </a>
+      <a href="{{ url_for('hod.assignments', tab='subject-teacher', year=selected_year) }}"
+         class="btn {{ 'bp' if active_tab == 'subject-teacher' else 'bs' }} btn-sm">
+        <i class="fas fa-book-open"></i> Subject Faculty Overview ({{ subjects|length }})
+      </a>
+    </div>
+
+    <!-- Year Filter Dropdown -->
+    <div style="display:flex; align-items:center; gap:8px;">
+      <span style="font-size:12px; font-weight:700; color:var(--t2); text-transform:uppercase;">Year Filter:</span>
+      <select class="fc" style="width:130px; padding:6px 10px; font-size:12.5px;" onchange="location.href=this.value;">
+        <option value="{{ url_for('hod.assignments', tab=active_tab) }}">All Years</option>
+        {% for yr in years %}
+        <option value="{{ url_for('hod.assignments', tab=active_tab, year=yr) }}" {% if selected_year == yr %}selected{% endif %}>
+          Year {{ yr }}
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+  </div>
+
+  {% if active_tab == 'class-teacher' %}
+  <!-- ========================================== -->
+  <!-- TAB 1: CLASS TEACHER ALLOTMENTS -->
+  <!-- ========================================== -->
+  <div class="card fu fu3">
+    <div class="c-hd">
+      <div>
+        <div class="c-title"><i class="fas fa-crown" style="color:var(--brand); margin-right:6px;"></i> Class Coordinator / Class Teacher Allotment</div>
+        <div class="c-sub">Appointed Class Teachers hold authoritative rights to allot subject-wise faculty to their division</div>
+      </div>
+      <button class="btn bp btn-sm" onclick="openCtModal()">
+        <i class="fas fa-plus"></i> Allot Class Teacher
+      </button>
+    </div>
+
+    <div style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr>
+            <th>Class &amp; Division</th>
+            <th>Academic Year</th>
+            <th>Current Class Teacher</th>
+            <th>Employee ID</th>
+            <th>Subject Allotment Status</th>
+            <th style="text-align:right;">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for cls in classes %}
+          {% set ct = cls.current_class_teacher %}
+          {% set cta = cls.current_class_teacher_assignment %}
+          {% set allotted_subjs = cls.subjects|selectattr('is_assigned')|list|length %}
+          {% set total_subjs = cls.subjects|length %}
+          <tr>
+            <td style="font-weight:700;">
+              <div style="display:flex; align-items:center; gap:10px;">
+                <div style="width:36px; height:36px; border-radius:10px; background:linear-gradient(135deg,rgba(91,45,142,.15),rgba(156,111,255,.2)); display:flex; align-items:center; justify-content:center; font-family:var(--fd); font-weight:800; color:var(--brand);">
+                  {{ cls.section or 'A' }}
+                </div>
+                <div>
+                  <div style="color:var(--t0); font-size:14px;">{{ cls.full_name }}</div>
+                  <div style="font-size:11.5px; color:var(--t2);">{{ cls.students|length }} Enrolled Students</div>
+                </div>
+              </div>
+            </td>
+            <td>
+              <span class="badge bagr">Year {{ cls.year or '1' }}</span>
+            </td>
+            <td>
+              {% if ct %}
+              <div style="display:flex; align-items:center; gap:9px;">
+                <div style="width:32px; height:32px; border-radius:50%; background:var(--brand); color:#fff; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700;">
+                  {{ ct.get_initials() }}
+                </div>
+                <div>
+                  <div style="font-weight:700; color:var(--t0); font-size:13.5px;">{{ ct.name }}</div>
+                  <div style="font-size:11px; color:var(--t2);">Allotted: {{ cta.assigned_at.strftime('%d %b %Y') if cta else 'Active' }}</div>
+                </div>
+              </div>
+              {% else %}
+              <span class="badge bar">
+                <i class="fas fa-triangle-exclamation" style="font-size:10px;"></i> Unassigned
+              </span>
+              {% endif %}
+            </td>
+            <td>
+              {% if ct %}
+              <code>{{ ct.employee_id or 'N/A' }}</code>
+              {% else %}
+              <span style="color:var(--t2);">—</span>
+              {% endif %}
+            </td>
+            <td>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span class="badge {% if allotted_subjs == total_subjs and total_subjs > 0 %}bag{% elif allotted_subjs > 0 %}bay{% else %}bar{% endif %}">
+                  {{ allotted_subjs }}/{{ total_subjs }} Allotted
+                </span>
+                {% if ct %}
+                <span style="font-size:11px; color:var(--green);"><i class="fas fa-circle-check"></i> CT Empowered</span>
+                {% else %}
+                <span style="font-size:11px; color:var(--red);"><i class="fas fa-circle-xmark"></i> Needs CT</span>
+                {% endif %}
+              </div>
+            </td>
+            <td style="text-align:right;">
+              <div style="display:inline-flex; gap:6px; align-items:center;">
+                <button class="btn bp btn-sm" onclick="openCtModal({{ cls.id }}, '{{ cls.full_name|replace("'","\\'") }}', '{{ ct.id if ct else '' }}')">
+                  <i class="fas fa-user-pen"></i> {{ 'Reassign' if ct else 'Allot CT' }}
+                </button>
+
+                {% if cta %}
+                <form method="POST" action="{{ url_for('hod.deactivate_class_teacher', assignment_id=cta.id) }}" style="display:inline;" onsubmit="return confirm('Are you sure you want to remove {{ ct.name }} as Class Teacher for {{ cls.full_name }}?');">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="btn bd btn-sm" title="Deactivate Class Teacher">
+                    <i class="fas fa-user-xmark"></i>
+                  </button>
+                </form>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="6" style="text-align:center; padding:36px; color:var(--t2);">
+              No classes registered for your department in this year.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  {% else %}
+  <!-- ========================================== -->
+  <!-- TAB 2: SUBJECT FACULTY ALLOTMENTS -->
+  <!-- ========================================== -->
+  <div class="card fu fu3">
+    <div class="c-hd">
+      <div>
+        <div class="c-title"><i class="fas fa-book-open" style="color:var(--brand); margin-right:6px;"></i> Department Subject Faculty Roster</div>
+        <div class="c-sub">Subject faculty can be allotted directly by the Class Teacher or overseen here by the HOD</div>
+      </div>
+      <button class="btn bp btn-sm" onclick="openStModal()">
+        <i class="fas fa-plus"></i> Allot Subject Faculty
+      </button>
+    </div>
+
+    <div style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr>
+            <th>Class</th>
+            <th>Subject Name</th>
+            <th>Code</th>
+            <th>Credits</th>
+            <th>Allotted Faculty</th>
+            <th>Allotted By</th>
+            <th style="text-align:right;">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in subjects %}
+          {% set sta = s.active_assignment %}
+          {% set teachers = s.active_teachers %}
+          <tr>
+            <td style="font-weight:600; color:var(--t0);">
+              {{ s.class_ref.full_name if s.class_ref else 'Class ' ~ s.class_id }}
+            </td>
+            <td style="font-weight:700; color:var(--t0);">
+              {{ s.name }}
+            </td>
+            <td><code>{{ s.code or 'N/A' }}</code></td>
+            <td><span class="badge bagr">{{ s.credits or 4 }} Credits</span></td>
+            <td>
+              {% if teachers %}
+                {% for t in teachers %}
+                <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
+                  <div style="width:26px; height:26px; border-radius:50%; background:var(--green); color:#fff; display:flex; align-items:center; justify-content:center; font-size:10.5px; font-weight:700;">
+                    {{ t.get_initials() }}
+                  </div>
+                  <div>
+                    <span style="font-weight:600; color:var(--t0); font-size:13px;">{{ t.name }}</span>
+                    <span style="font-size:11px; color:var(--t2);">({{ t.employee_id or 'Faculty' }})</span>
+                  </div>
+                </div>
+                {% endfor %}
+              {% else %}
+              <span class="badge bar"><i class="fas fa-circle-exclamation"></i> Unassigned</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if sta and sta.assigned_by %}
+                <span class="badge bap" style="font-size:11px;">
+                  <i class="fas fa-user-check"></i> {{ sta.assigned_by.name }}
+                </span>
+              {% elif s.teacher_id %}
+                <span class="badge bagr" style="font-size:11px;">Direct Assigned</span>
+              {% else %}
+                <span style="color:var(--t2); font-size:12px;">—</span>
+              {% endif %}
+            </td>
+            <td style="text-align:right;">
+              <div style="display:inline-flex; gap:6px;">
+                <button class="btn bp btn-sm" onclick="openStModal({{ s.class_id }}, {{ s.id }})">
+                  <i class="fas fa-pen"></i> Allot
+                </button>
+                {% if sta %}
+                <form method="POST" action="{{ url_for('hod.deactivate_subject_teacher', assignment_id=sta.id) }}" style="display:inline;" onsubmit="return confirm('Remove allotment for this subject?');">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="btn bd btn-sm" title="Deactivate Allotment">
+                    <i class="fas fa-trash-can"></i>
+                  </button>
+                </form>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="7" style="text-align:center; padding:36px; color:var(--t2);">
+              No subjects found for classes in this department.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+</div>
+
+<!-- Modal 1: Allot Class Teacher -->
+<div class="mbg" id="modal-assign-ct">
+  <div class="modal">
+    <div class="m-title">
+      <span><i class="fas fa-crown" style="color:var(--brand); margin-right:6px;"></i> Allot Class Teacher</span>
+      <button onclick="closeModal('modal-assign-ct')" class="bico" style="width:28px;height:28px;font-size:11px"><i class="fas fa-xmark"></i></button>
+    </div>
+    <div style="font-size:13px; color:var(--t1); margin-bottom:16px; line-height:1.5;">
+      Assigning a Class Teacher gives them the exclusive authority to allot subject faculty and review photo verification for this division.
+    </div>
+    <form method="POST" action="{{ url_for('hod.assign_class_teacher') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <div class="fg">
+        <label class="fl">Target Class</label>
+        <select name="class_id" id="ct-class-select" class="fc" required>
+          <option value="">Select Class...</option>
+          {% for c in classes %}
+          <option value="{{ c.id }}">{{ c.full_name }} (Year {{ c.year or '1' }})</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="fg">
+        <label class="fl">Designated Faculty Member</label>
+        <select name="teacher_id" id="ct-teacher-select" class="fc" required>
+          <option value="">Select Faculty...</option>
+          {% for f in eligible_faculty %}
+          <option value="{{ f.id }}">{{ f.name }} — {{ f.employee_id or 'Faculty' }} ({{ f.email }})</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="fg">
+        <label class="fl">Academic Year (Optional)</label>
+        <input type="text" name="academic_year" class="fc" placeholder="e.g. 2026-2027">
+      </div>
+
+      <button type="submit" class="btn bp" style="width:100%; justify-content:center; padding:11px; margin-top:8px;">
+        <i class="fas fa-crown"></i> Confirm Class Teacher Appointment
+      </button>
+    </form>
+  </div>
+</div>
+
+<!-- Modal 2: Allot Subject Teacher -->
+<div class="mbg" id="modal-assign-st">
+  <div class="modal">
+    <div class="m-title">
+      <span><i class="fas fa-book-bookmark" style="color:var(--brand); margin-right:6px;"></i> Allot Subject Faculty</span>
+      <button onclick="closeModal('modal-assign-st')" class="bico" style="width:28px;height:28px;font-size:11px"><i class="fas fa-xmark"></i></button>
+    </div>
+    <div style="font-size:13px; color:var(--t1); margin-bottom:16px;">
+      Allot an eligible faculty member to teach a subject. (Note: Class Teachers can also manage this directly from their portal).
+    </div>
+    <form method="POST" action="{{ url_for('hod.assign_subject_teacher') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <div class="fg">
+        <label class="fl">Target Subject</label>
+        <select name="subject_id" id="st-subject-select" class="fc" required>
+          <option value="">Select Subject...</option>
+          {% for s in subjects %}
+          <option value="{{ s.id }}" data-class="{{ s.class_id }}">
+            {{ s.name }} ({{ s.code or 'No Code' }}) — {{ s.class_ref.full_name if s.class_ref else 'Class ' ~ s.class_id }}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="fg">
+        <label class="fl">Faculty Member</label>
+        <select name="teacher_id" id="st-teacher-select" class="fc" required>
+          <option value="">Select Faculty...</option>
+          {% for f in eligible_faculty %}
+          <option value="{{ f.id }}">{{ f.name }} — {{ f.employee_id or 'Faculty' }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="fg">
+        <label class="fl">Academic Year (Optional)</label>
+        <input type="text" name="academic_year" class="fc" placeholder="e.g. 2026-2027">
+      </div>
+
+      <button type="submit" class="btn bp" style="width:100%; justify-content:center; padding:11px; margin-top:8px;">
+        <i class="fas fa-check"></i> Save Subject Allotment
+      </button>
+    </form>
+  </div>
+</div>
+
+<script>
+function openCtModal(classId = null, className = null, teacherId = null) {
+  if (classId) {
+    document.getElementById('ct-class-select').value = classId;
+  }
+  if (teacherId) {
+    document.getElementById('ct-teacher-select').value = teacherId;
+  }
+  openModal('modal-assign-ct');
+}
+
+function openStModal(classId = null, subjectId = null) {
+  if (subjectId) {
+    document.getElementById('st-subject-select').value = subjectId;
+  }
+  openModal('modal-assign-st');
+}
+</script>
+{% endblock %}

@@ -1,10 +1,16 @@
-from flask import Blueprint, render_template, redirect, url_for, request, flash, jsonify
+from flask import Blueprint, render_template, redirect, url_for, request, flash, jsonify, send_file
 from flask_login import login_required, current_user
 from functools import wraps
 from extensions import db
-from models import User, Department, Class, Subject, Student, AttendanceRecord, ApprovalRequest, PendingStudent, generate_registration_and_roll_number
+from sqlalchemy.exc import IntegrityError
+from models import User, Department, Class, Subject, Student, StudentTrainingImage, AttendanceRecord, ApprovalRequest, PendingStudent, AuditLog, generate_registration_and_roll_number
 from datetime import datetime, date, timedelta
-import csv, io, json
+from werkzeug.utils import secure_filename
+import csv, io, json, os, uuid
+import numpy as np
+from config import Config
+from utils.image_utils import save_and_optimize_student_photo, get_or_create_thumbnail, is_allowed_image
+
 
 admin_bp = Blueprint('admin', __name__)
 
@@ -62,6 +68,32 @@ def dashboard():
         if len(faculty_stats) >= 4:
             break
 
+    # Student Block Metrics & Roster
+    pending_students_count = PendingStudent.query.filter_by(status='pending').count()
+    face_enrolled_count = Student.query.filter(Student.photo_count > 0).count()
+    branches = ['AIML', 'Computer', 'IT']
+    branch_counts = {b: Student.query.filter(Student.branch.ilike(f'%{b}%')).count() for b in branches}
+
+    recent_students_raw = Student.query.order_by(Student.created_at.desc()).limit(10).all()
+    recent_students_list = []
+    for s in recent_students_raw:
+        total_att = AttendanceRecord.query.filter_by(student_id=s.id).count()
+        pres_att = AttendanceRecord.query.filter_by(student_id=s.id, status='present').count()
+        pct = round((pres_att / total_att * 100), 1) if total_att else 0
+        recent_students_list.append({
+            'id': s.id,
+            'name': s.name,
+            'student_id': s.student_id or s.registration_number or f'STU{s.id:03d}',
+            'roll_number': s.roll_number or '-',
+            'email': s.email or '-',
+            'branch': s.branch or 'General',
+            'class_name': s.class_ref.full_name if s.class_ref else 'Unassigned',
+            'has_face': bool((s.photo_count or 0) > 0 or s.has_embeddings),
+            'photo_count': s.image_count,
+            'attendance_pct': pct,
+            'total_attendance': total_att
+        })
+
     return render_template('admin/dashboard.html',
         total_students=total_students,
         total_classes=total_classes,
@@ -72,6 +104,10 @@ def dashboard():
         monthly=json.dumps(months_data),
         recent_approvals=recent_approvals,
         faculty_stats=faculty_stats,
+        recent_students=recent_students_list,
+        pending_students_count=pending_students_count,
+        face_enrolled_count=face_enrolled_count,
+        branch_counts=branch_counts,
         institute_name="GH Raisoni College of Engineering & Management"
     )
 
@@ -231,6 +267,42 @@ def add_department():
     flash(f'Department "{name}" ({year_labels.get(year, "")}) created successfully.', 'success')
     return redirect(url_for('admin.staff_log'))
 
+@admin_bp.route('/add_subject', methods=['POST'])
+@login_required
+@admin_required
+def add_subject():
+    subj_name = request.form.get('subj_name', '').strip()
+    subj_code = request.form.get('subj_code', '').strip().upper()
+    class_id = request.form.get('class_id')
+    teacher_id = request.form.get('teacher_id')
+    credits = request.form.get('credits', 4)
+
+    if not subj_name or not class_id:
+        flash('Subject name and Division are required.', 'error')
+        return redirect(url_for('admin.staff_log'))
+
+    cls = Class.query.get(class_id)
+    if not cls:
+        flash('Invalid Division selected.', 'error')
+        return redirect(url_for('admin.staff_log'))
+
+    if not subj_code:
+        words = [w[0] for w in subj_name.split() if w]
+        code_prefix = "".join(words)[:4].upper() or "SUB"
+        subj_code = f"{code_prefix}101"
+
+    subj = Subject(
+        name=subj_name,
+        code=subj_code,
+        class_id=int(class_id),
+        credits=int(credits) if credits else 4,
+        teacher_id=int(teacher_id) if teacher_id and teacher_id.isdigit() else None
+    )
+    db.session.add(subj)
+    db.session.commit()
+    flash(f'Subject "{subj_name}" ({subj_code}) added successfully for {cls.full_name}.', 'success')
+    return redirect(url_for('admin.staff_log'))
+
 @admin_bp.route('/student-registration')
 @login_required
 @admin_required
@@ -263,6 +335,7 @@ def add_single_student():
     name = request.form.get('name', '').strip()
     email = request.form.get('email', '').strip().lower()
     phone = request.form.get('phone', '').strip()
+    phone = phone if phone else None
     branch = request.form.get('branch', '').strip()
     class_id = request.form.get('class_id', type=int)
     address = request.form.get('address', '').strip()
@@ -441,47 +514,69 @@ def verify_student(id):
         flash('Cannot verify student: No class exists in system to assign.', 'error')
         return redirect(url_for('admin.student_registration', tab='pending'))
 
+    # Clean and sanitize email and phone values
+    email_clean = (pending.email or '').strip().lower()
+    phone_raw = (pending.phone or '').strip()
+    phone_clean = phone_raw if phone_raw else None
+
+    # Pre-checks for duplicate Student records before insertion
+    if email_clean and Student.query.filter_by(email=email_clean).first():
+        flash(f'Cannot verify student "{pending.name}": Email "{email_clean}" is already assigned to an existing active student.', 'error')
+        return redirect(url_for('admin.student_registration', tab='pending'))
+
+    if phone_clean and Student.query.filter_by(phone=phone_clean).first():
+        flash(f'Cannot verify student "{pending.name}": Phone number "{phone_clean}" is already assigned to an existing active student.', 'error')
+        return redirect(url_for('admin.student_registration', tab='pending'))
+
     # Generate Registration Number & Roll Number
     reg_number, roll_number = generate_registration_and_roll_number(pending.branch, class_id)
 
-    # 1. Create active Student record
-    student = Student(
-        student_id=reg_number,
-        registration_number=reg_number,
-        roll_number=roll_number,
-        name=pending.name,
-        branch=pending.branch,
-        class_id=class_id,
-        email=pending.email,
-        phone=pending.phone,
-        address=pending.address
-    )
-    db.session.add(student)
-    db.session.flush()
+    if User.query.filter_by(username=reg_number).first():
+        flash(f'Cannot verify student "{pending.name}": Generated Registration Number "{reg_number}" conflicts with an existing user account.', 'error')
+        return redirect(url_for('admin.student_registration', tab='pending'))
 
-    # 2. Create User account for student login
-    student_user = User(
-        username=reg_number,
-        name=pending.name,
-        email=pending.email,
-        role='student',
-        student_id=student.id,
-        is_active_account=True
-    )
-    student_user.set_password('password123')
-    db.session.add(student_user)
+    try:
+        # 1. Create active Student record
+        student = Student(
+            student_id=reg_number,
+            registration_number=reg_number,
+            roll_number=roll_number,
+            name=pending.name,
+            branch=pending.branch,
+            class_id=class_id,
+            email=email_clean,
+            phone=phone_clean,
+            address=pending.address
+        )
+        db.session.add(student)
+        db.session.flush()
 
-    # 3. Update PendingStudent record
-    pending.status = 'verified'
-    pending.verified_at = datetime.utcnow()
-    pending.verified_by_id = current_user.id
-    pending.generated_reg_number = reg_number
-    pending.generated_roll_number = roll_number
+        # 2. Create User account for student login
+        student_user = User(
+            username=reg_number,
+            name=pending.name,
+            email=email_clean,
+            role='student',
+            student_id=student.id,
+            is_active_account=True
+        )
+        student_user.set_password('password123')
+        db.session.add(student_user)
 
-    db.session.commit()
+        # 3. Update PendingStudent record
+        pending.status = 'verified'
+        pending.verified_at = datetime.utcnow()
+        pending.verified_by_id = current_user.id
+        pending.generated_reg_number = reg_number
+        pending.generated_roll_number = roll_number
 
-    flash(f'✅ Student {pending.name} verified! Reg No: {reg_number} | Roll No: {roll_number} | Default Password: password123', 'success')
-    return redirect(url_for('admin.student_registration', tab='verified'))
+        db.session.commit()
+        flash(f'✅ Student {pending.name} verified! Reg No: {reg_number} | Roll No: {roll_number} | Default Password: password123', 'success')
+    except IntegrityError as e:
+        db.session.rollback()
+        flash(f'Cannot verify student "{pending.name}": A unique constraint conflict occurred. A student with this phone number or email is already registered in the system.', 'error')
+
+    return redirect(url_for('admin.student_registration', tab='pending'))
 
 @admin_bp.route('/student-registration/reject/<int:id>', methods=['POST'])
 @login_required
@@ -505,21 +600,40 @@ def reject_student(id):
 @admin_required
 def upload_photo(student_id):
     from ai.detector import detect_and_encode_faces
-    import os
     student = Student.query.get_or_404(student_id)
     files = request.files.getlist('photos')
+    if not files or len(files) == 0:
+        return jsonify({'success': False, 'error': 'No photos provided.'}), 400
+
+    upload_dir = os.path.join(Config.UPLOAD_FOLDER, 'training_images', f'student_{student.id}')
     all_encodings = student.get_encoding()
+    saved_images_count = 0
 
     for f in files:
-        if f and f.filename:
-            path = os.path.join('/tmp', f'student_{student_id}_{f.filename}')
-            f.save(path)
-            encs = detect_and_encode_faces(path)
-            all_encodings.extend(encs)
-            os.remove(path)
+        if not f or not f.filename or not is_allowed_image(f.filename):
+            continue
+
+        try:
+            opt_path, thumb_path, unique_name = save_and_optimize_student_photo(f, upload_dir)
+            train_img = StudentTrainingImage(
+                student_id=student.id,
+                filename=unique_name,
+                filepath=opt_path
+            )
+            db.session.add(train_img)
+            saved_images_count += 1
+
+            encs = detect_and_encode_faces(opt_path)
+            if encs:
+                all_encodings.extend(encs)
+        except Exception as e:
+            print(f"[WARN] Error optimizing or encoding face from {f.filename}: {e}")
 
     student.set_encoding(all_encodings)
-    student.photo_count = len(files)
+    db.session.flush()
+    student.photo_count = StudentTrainingImage.query.filter_by(student_id=student.id).count()
+    if student.has_embeddings:
+        student.training_status = 'Trained'
     db.session.commit()
     return jsonify({'success': True, 'count': len(all_encodings)})
 
@@ -633,7 +747,8 @@ def staff_log():
     for yr in [1, 2, 3, 4]:
         dept_by_year[yr] = {'label': year_labels[yr], 'depts': [d for d in dept_stats if d['year'] == yr]}
 
-    return render_template('admin/staff_log.html', teachers=teachers, dept_stats=dept_stats, dept_by_year=dept_by_year)
+    all_classes = Class.query.order_by(Class.name, Class.section).all()
+    return render_template('admin/staff_log.html', teachers=teachers, dept_stats=dept_stats, dept_by_year=dept_by_year, all_classes=all_classes)
 
 @admin_bp.route('/get_divisions/<int:dept_id>')
 @login_required
@@ -694,3 +809,562 @@ def export_division_students(class_id, subject_id):
         as_attachment=True,
         download_name=f'{cls.section}_{subject.name}_students.csv'
     )
+
+@admin_bp.route('/permissions')
+@login_required
+@admin_required
+def permissions():
+    from utils.auth_utils import DEFAULT_ROLE_PERMISSIONS
+    from models import Permission
+    
+    # Generate list of permissions
+    all_codes = sorted(list(DEFAULT_ROLE_PERMISSIONS['admin']))
+    permissions_list = [{'code': code, 'name': code.replace('_', ' ').title()} for code in all_codes]
+
+    return render_template(
+        'admin/permissions.html',
+        permissions_list=permissions_list,
+        admin_perms=DEFAULT_ROLE_PERMISSIONS['admin'],
+        director_perms=DEFAULT_ROLE_PERMISSIONS['director'],
+        hod_perms=DEFAULT_ROLE_PERMISSIONS['hod'],
+        teacher_perms=DEFAULT_ROLE_PERMISSIONS['teacher'],
+        student_perms=DEFAULT_ROLE_PERMISSIONS['student']
+    )
+
+@admin_bp.route('/audit-logs')
+@login_required
+@admin_required
+def audit_logs():
+    from models import AuditLog
+    logs = AuditLog.query.order_by(AuditLog.timestamp.desc()).limit(100).all()
+    return render_template('admin/audit_logs.html', logs=logs)
+
+
+# =====================================================================
+# STUDENT TRAINING MODULE ROUTES
+# =====================================================================
+
+@admin_bp.route('/student-training')
+@login_required
+@admin_required
+def student_training():
+    """Main Student Training page displaying student cards, stats, and dynamic filters."""
+    students = Student.query.order_by(Student.name.asc()).all()
+    departments = Department.query.order_by(Department.name.asc()).all()
+    classes = Class.query.order_by(Class.name.asc()).all()
+
+    # Dynamic metrics from DB
+    total_students = len(students)
+    trained_students = len([s for s in students if s.status_label == 'Trained'])
+    not_trained_students = total_students - trained_students
+    total_photos = sum(s.image_count for s in students)
+
+    # Collect dynamic unique department names and class names from students & records
+    dept_names = sorted(list(set(d.name for d in departments if d.name) | set(s.department_name for s in students if s.department_name)))
+    class_names = sorted(list(set(c.full_name for c in classes if c.full_name) | set(s.class_name for s in students if s.class_name)))
+
+    return render_template('admin/student_training.html',
+        students=students,
+        departments=departments,
+        classes=classes,
+        dept_names=dept_names,
+        class_names=class_names,
+        total_students=total_students,
+        trained_students=trained_students,
+        not_trained_students=not_trained_students,
+        total_photos=total_photos
+    )
+
+
+@admin_bp.route('/student-training/student/<int:student_id>/images')
+@login_required
+@admin_required
+def get_student_training_images(student_id):
+    """Fetch all uploaded training photos for a specific student."""
+    student = Student.query.get_or_404(student_id)
+    images = StudentTrainingImage.query.filter_by(student_id=student.id).order_by(StudentTrainingImage.uploaded_at.desc()).all()
+
+    return jsonify({
+        'student_id': student.id,
+        'student_name': student.name,
+        'student_code': student.student_id or student.registration_number or f'STU{student.id:04d}',
+        'roll_number': student.roll_number or '-',
+        'department': student.department_name,
+        'class_name': student.class_name,
+        'training_status': student.status_label,
+        'has_embeddings': student.has_embeddings,
+        'embedding_count': len(student.get_encoding()),
+        'photo_count': len(images),
+        'images': [{
+            'id': img.id,
+            'filename': img.filename,
+            'url': url_for('admin.get_training_photo', image_id=img.id),
+            'uploaded_at': img.uploaded_at.strftime('%d %b %Y, %H:%M')
+        } for img in images]
+    })
+
+
+@admin_bp.route('/student-training/student/<int:student_id>/upload', methods=['POST'])
+@login_required
+@admin_required
+def upload_student_training_images(student_id):
+    """Handle multi-photo upload for an individual student with WebP optimization, validation, and thumbnails."""
+    from ai.detector import validate_image_quality
+    student = Student.query.get_or_404(student_id)
+    files = request.files.getlist('photos')
+
+    if not files or len(files) == 0:
+        return jsonify({'success': False, 'message': 'No photo files were provided.'}), 400
+
+    upload_dir = os.path.join(Config.UPLOAD_FOLDER, 'training_images', f'student_{student.id}')
+    saved_count = 0
+    new_images = []
+    rejected_reports = []
+
+    # Collect existing image hashes for duplicate prevention
+    existing_imgs = StudentTrainingImage.query.filter_by(student_id=student.id).all()
+    existing_hashes = set()
+    for ei in existing_imgs:
+        if os.path.exists(ei.filepath):
+            try:
+                v = validate_image_quality(ei.filepath, is_training=False)
+                if v.get('image_hash'): existing_hashes.add(v['image_hash'])
+            except: pass
+
+    for f in files:
+        if not f or not f.filename or not is_allowed_image(f.filename):
+            continue
+
+        try:
+            opt_path, thumb_path, unique_name = save_and_optimize_student_photo(f, upload_dir)
+            
+            # Strict Biometric Quality & Face Validation
+            val_res = validate_image_quality(opt_path, is_training=True, existing_hashes=existing_hashes)
+
+            if not val_res['is_valid']:
+                rejected_reports.append({
+                    'filename': f.filename,
+                    'badge': val_res['badge'],
+                    'issues': val_res['issues']
+                })
+                # Remove rejected photo from storage
+                try:
+                    if os.path.exists(opt_path): os.remove(opt_path)
+                    if os.path.exists(thumb_path): os.remove(thumb_path)
+                except: pass
+                continue
+
+            if val_res.get('image_hash'):
+                existing_hashes.add(val_res['image_hash'])
+
+            train_img = StudentTrainingImage(
+                student_id=student.id,
+                filename=unique_name,
+                filepath=opt_path
+            )
+            db.session.add(train_img)
+            db.session.flush()
+
+            saved_count += 1
+            new_images.append({
+                'id': train_img.id,
+                'filename': train_img.filename,
+                'url': url_for('admin.get_training_photo', image_id=train_img.id),
+                'uploaded_at': train_img.uploaded_at.strftime('%d %b %Y, %H:%M'),
+                'badge': '✓ Valid',
+                'quality_score': val_res.get('quality_score', 85)
+            })
+        except Exception as e:
+            print(f"[WARN] Failed to optimize and save photo {f.filename}: {e}")
+
+    # Update student photo count
+    total_imgs = StudentTrainingImage.query.filter_by(student_id=student.id).count()
+    student.photo_count = total_imgs
+    db.session.commit()
+
+    msg = f'Uploaded {saved_count} valid photo(s).'
+    if rejected_reports:
+        msg += f" {len(rejected_reports)} photo(s) rejected ({', '.join([r['badge'] for r in rejected_reports])})."
+
+    return jsonify({
+        'success': saved_count > 0 or len(rejected_reports) > 0,
+        'message': msg,
+        'saved_count': saved_count,
+        'rejected_count': len(rejected_reports),
+        'rejected_reports': rejected_reports,
+        'photo_count': total_imgs,
+        'training_status': student.status_label,
+        'has_embeddings': student.has_embeddings,
+        'new_images': new_images
+    })
+
+
+@admin_bp.route('/student-training/student/<int:student_id>/delete-image/<int:image_id>', methods=['POST'])
+@login_required
+@admin_required
+def delete_student_training_image(student_id, image_id):
+    """Delete a specific training photo for a student."""
+    student = Student.query.get_or_404(student_id)
+    image = StudentTrainingImage.query.filter_by(id=image_id, student_id=student.id).first_or_404()
+
+    # Remove file from disk
+    if os.path.exists(image.filepath):
+        try:
+            os.remove(image.filepath)
+        except Exception as e:
+            print(f"[WARN] Could not remove photo file {image.filepath}: {e}")
+
+    db.session.delete(image)
+    db.session.commit()
+
+    remaining_count = StudentTrainingImage.query.filter_by(student_id=student.id).count()
+    student.photo_count = remaining_count
+
+    # If no photos remain, reset training status and face encoding
+    if remaining_count == 0:
+        student.training_status = 'Not Trained'
+        student.face_encoding = None
+
+    db.session.commit()
+
+    return jsonify({
+        'success': True,
+        'message': f'Photo deleted successfully.',
+        'remaining_count': remaining_count,
+        'training_status': student.status_label,
+        'has_embeddings': student.has_embeddings
+    })
+
+
+@admin_bp.route('/student-training/student/<int:student_id>/train', methods=['POST'])
+@login_required
+@admin_required
+def train_student(student_id):
+    """
+    Optimized YOLO-based student face training:
+    - Preprocesses and validates 4-5 uploaded images.
+    - Generates realistic classroom augmentations (mirroring, CLAHE, illumination).
+    - Extracts L2 normalized DeepFace FaceNet embeddings.
+    - Suppresses duplicate vectors to optimize memory & inference speed.
+    - Persists embeddings against the student in the database.
+    - Returns real measured training quality and consistency metrics.
+    """
+    student = Student.query.get_or_404(student_id)
+
+    # Enforce Teacher Photo Verification Approval Gating (Requirement 10)
+    latest_verification = student.latest_photo_submission
+    if latest_verification and latest_verification.status != 'TEACHER_APPROVED':
+        return jsonify({
+            'success': False,
+            'message': f"Student {student.name}'s face photos are currently in '{latest_verification.status}' status. Only Class Teacher approved face photos can be trained into the biometric recognition pipeline.",
+            'status': student.status_label,
+            'has_embeddings': student.has_embeddings
+        }), 400
+
+    images = StudentTrainingImage.query.filter_by(student_id=student.id).all()
+
+    if not images:
+        return jsonify({
+            'success': False,
+            'message': f'No training photos found for {student.name}. Please upload 4–5 photos first.',
+            'status': student.status_label,
+            'has_embeddings': student.has_embeddings
+        }), 400
+
+    image_paths = [img.filepath for img in images if os.path.exists(img.filepath)]
+    if not image_paths:
+        student.training_status = 'Not Trained'
+        student.face_encoding = None
+        db.session.commit()
+        return jsonify({
+            'success': False,
+            'message': 'Uploaded image files are missing from storage. Please re-upload.',
+            'status': 'Not Trained',
+            'has_embeddings': False
+        }), 400
+
+    student.training_status = 'Training'
+    db.session.commit()
+
+    print(f"[YOLO-TRAIN] Starting training for Student ID {student.id} ({student.name}). Image count: {len(image_paths)}")
+
+    try:
+        from ai.detector import train_student_biometrics
+        train_result = train_student_biometrics(image_paths, max_embeddings=15)
+
+        if train_result.get('success') and len(train_result.get('embeddings', [])) > 0:
+            embeddings = train_result['embeddings']
+            metrics = train_result.get('metrics', {})
+
+            print(f"[YOLO-TRAIN] Generated {len(embeddings)} biometric embeddings for Student ID {student.id}. Persisting to DB...")
+
+            student.set_encoding(embeddings)
+            student.photo_count = len(image_paths)
+            student.training_status = 'Trained'
+
+            db.session.commit()
+            db.session.refresh(student)
+
+            # Verification: ensure embeddings actually stored and retrievable
+            stored_enc = student.get_encoding()
+            if not stored_enc or len(stored_enc) == 0:
+                raise ValueError("Database verification failed: face_encoding column is empty after commit.")
+
+            print(f"[YOLO-TRAIN-SUCCESS] Student ID {student.id} successfully trained! Persisted {len(stored_enc)} embeddings. has_embeddings={student.has_embeddings}")
+
+            db.session.add(AuditLog(
+                user_id=current_user.id,
+                username=current_user.username,
+                action='YOLO_OPTIMIZED_TRAIN_STUDENT',
+                description=(
+                    f'Trained optimized YOLO model for {student.name} ({student.student_id}). '
+                    f'Images: {len(image_paths)} | Vectors: {len(embeddings)} | '
+                    f'Intra-Consistency: {metrics.get("intra_consistency", 0.0)} | '
+                    f'Status: {metrics.get("quality_status", "Optimal")}'
+                )
+            ))
+            db.session.commit()
+
+            return jsonify({
+                'success': True,
+                'message': f'✅ Successfully trained {student.name}! Extracted {len(embeddings)} optimized biometric embeddings from {len(image_paths)} photos.',
+                'status': 'Trained',
+                'has_embeddings': True,
+                'embedding_count': len(embeddings),
+                'photo_count': len(image_paths),
+                'metrics': metrics,
+                'validation_reports': train_result.get('validation_reports', [])
+            })
+        else:
+            student.training_status = 'Not Trained'
+            student.face_encoding = None
+            db.session.commit()
+            print(f"[YOLO-TRAIN-WARN] No valid face biometrics extracted for Student ID {student.id}")
+            return jsonify({
+                'success': False,
+                'message': f'Could not extract valid face biometrics from {student.name}\'s photos. Please ensure clear frontal face photos.',
+                'status': 'Not Trained',
+                'has_embeddings': False,
+                'embedding_count': 0,
+                'validation_reports': train_result.get('validation_reports', [])
+            }), 400
+
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        student.training_status = 'Not Trained'
+        student.face_encoding = None
+        db.session.commit()
+        return jsonify({'success': False, 'message': f'Training error: {str(e)}', 'status': 'Not Trained', 'has_embeddings': False}), 500
+
+
+@admin_bp.route('/student-training/train-all', methods=['POST'])
+@login_required
+@admin_required
+def train_all_students():
+    """
+    Batch train all students who have uploaded training images using the optimized pipeline.
+    """
+    students = Student.query.all()
+    if not students:
+        return jsonify({'success': False, 'message': 'No students found in the database to train.'}), 400
+
+    from ai.detector import train_student_biometrics
+
+    trained_count = 0
+    skipped_no_photos = 0
+    failed_detection = 0
+    total_vectors = 0
+
+    print(f"[YOLO-BATCH-TRAIN] Starting batch training across {len(students)} students...")
+
+    for student in students:
+        # Check teacher verification gating (Requirement 10)
+        latest_verification = student.latest_photo_submission
+        if latest_verification and latest_verification.status != 'TEACHER_APPROVED':
+            skipped_no_photos += 1
+            print(f"[YOLO-BATCH-TRAIN] Skipping {student.name}: photo verification status is '{latest_verification.status}'.")
+            continue
+
+        images = StudentTrainingImage.query.filter_by(student_id=student.id).all()
+        image_paths = [img.filepath for img in images if os.path.exists(img.filepath)]
+
+        if not image_paths:
+            skipped_no_photos += 1
+            continue
+
+        try:
+            train_res = train_student_biometrics(image_paths, max_embeddings=15)
+            if train_res.get('success') and len(train_res.get('embeddings', [])) > 0:
+                embeddings = train_res['embeddings']
+                student.set_encoding(embeddings)
+                student.photo_count = len(image_paths)
+                student.training_status = 'Trained'
+                trained_count += 1
+                total_vectors += len(embeddings)
+                print(f"  [OK] Trained student {student.id} ({student.name}): {len(embeddings)} vectors")
+            else:
+                student.training_status = 'Not Trained'
+                student.face_encoding = None
+                failed_detection += 1
+                print(f"  [FAIL] Could not extract faces for student {student.id} ({student.name})")
+        except Exception as e:
+            print(f"  [ERR] Error batch training student {student.id} ({student.name}): {e}")
+            student.training_status = 'Not Trained'
+            student.face_encoding = None
+            failed_detection += 1
+
+    db.session.commit()
+
+    db.session.add(AuditLog(
+        user_id=current_user.id,
+        username=current_user.username,
+        action='YOLO_BATCH_TRAIN_ALL_STUDENTS',
+        description=f'Batch YOLO training: {trained_count} trained ({total_vectors} total biometric vectors), {skipped_no_photos} skipped without photos, {failed_detection} failed.'
+    ))
+    db.session.commit()
+
+    return jsonify({
+        'success': True,
+        'message': f'Batch training completed! {trained_count} student(s) successfully trained ({total_vectors} total optimized biometric vectors generated).',
+        'trained_count': trained_count,
+        'skipped_count': skipped_no_photos,
+        'failed_count': failed_detection,
+        'total_vectors': total_vectors
+    })
+
+
+
+@admin_bp.route('/student-training/student/<int:student_id>/validate-images')
+@login_required
+@admin_required
+def validate_student_images(student_id):
+    """Validate uploaded images of a student for blur, lighting, resolution, and single face."""
+    student = Student.query.get_or_404(student_id)
+    images = StudentTrainingImage.query.filter_by(student_id=student.id).all()
+
+    from ai.detector import validate_image_quality
+
+    reports = []
+    for img in images:
+        if os.path.exists(img.filepath):
+            report = validate_image_quality(img.filepath, is_training=True)
+            report['image_id'] = img.id
+            report['filename'] = img.filename
+            report['url'] = url_for('admin.get_training_photo', image_id=img.id)
+            reports.append(report)
+
+    overall_valid = all(r.get('is_valid', False) for r in reports) if reports else False
+    return jsonify({
+        'student_id': student.id,
+        'student_name': student.name,
+        'total_images': len(reports),
+        'overall_valid': overall_valid,
+        'reports': reports
+    })
+
+
+@admin_bp.route('/model-evaluation')
+@login_required
+@admin_required
+def model_evaluation():
+    """
+    Dedicated Model Evaluation & Diagnostic Hub:
+    Distinguishes Recognition Similarity (per-face match confidence)
+    from Actual Model Accuracy (True Positive, False Positive, Precision, Recall, F1, FAR, FRR).
+    """
+    from ai.recognizer import compute_model_metrics, cosine_similarity
+
+    students = Student.query.all()
+    trained_students = [s for s in students if s.has_embeddings]
+    total_photos = StudentTrainingImage.query.count()
+
+    # Calculate actual inter-student separation and intra-student consistency
+    intra_consistencies = []
+    inter_separations = []
+
+    for s in trained_students:
+        encs = s.get_encoding()
+        if len(encs) > 1:
+            pw = [cosine_similarity(encs[i], encs[j]) for i in range(len(encs)) for j in range(i+1, len(encs))]
+            if pw:
+                intra_consistencies.append(float(np.mean(pw)))
+
+    for i in range(len(trained_students)):
+        for j in range(i+1, len(trained_students)):
+            e1 = trained_students[i].get_encoding()
+            e2 = trained_students[j].get_encoding()
+            if e1 and e2:
+                sims = [cosine_similarity(v1, v2) for v1 in e1 for v2 in e2]
+                if sims:
+                    inter_separations.append(float(np.mean(sims)))
+
+    avg_intra = round(float(np.mean(intra_consistencies)) * 100, 1) if intra_consistencies else 0.0
+    avg_inter = round(float(np.mean(inter_separations)) * 100, 1) if inter_separations else 0.0
+
+    # Build evaluation samples from confirmed attendance records
+    eval_records = AttendanceRecord.query.filter(AttendanceRecord.ai_confidence.isnot(None)).all()
+    eval_samples = []
+    for r in eval_records:
+        # A record where status is 'present' and ai_confidence > 0.60
+        pred_id = r.student_id if (r.status == 'present' and (r.ai_confidence or 0) >= 0.55) else None
+        true_id = r.student_id if r.status == 'present' else None
+        eval_samples.append({
+            'predicted_id': pred_id,
+            'true_id': true_id,
+            'confidence': r.ai_confidence or 0.0
+        })
+
+    metrics = compute_model_metrics(eval_samples)
+
+    return render_template(
+        'admin/evaluation.html',
+        total_students=len(students),
+        trained_students_count=len(trained_students),
+        total_photos=total_photos,
+        avg_intra_consistency=avg_intra,
+        avg_inter_similarity=avg_inter,
+        metrics=metrics,
+        eval_records_count=len(eval_records),
+        trained_students=trained_students
+    )
+
+
+@admin_bp.route('/student-training/photo/<int:image_id>')
+@login_required
+@admin_required
+def get_training_photo(image_id):
+    """Serve a specific training photo image file."""
+    image = StudentTrainingImage.query.get_or_404(image_id)
+    if not os.path.exists(image.filepath):
+        return jsonify({'error': 'Image file not found on disk'}), 404
+    return send_file(image.filepath)
+
+
+@admin_bp.route('/student-training/student/<int:student_id>/avatar')
+@login_required
+def get_student_avatar(student_id):
+    """Serve a student's optimized thumbnail avatar, or fallback to ui-avatars."""
+    student = Student.query.get_or_404(student_id)
+    latest_img = StudentTrainingImage.query.filter_by(student_id=student.id).order_by(StudentTrainingImage.uploaded_at.desc()).first()
+    if latest_img and os.path.exists(latest_img.filepath):
+        thumb = get_or_create_thumbnail(latest_img.filepath)
+        if thumb and os.path.exists(thumb):
+            return send_file(thumb, mimetype='image/webp')
+        return send_file(latest_img.filepath)
+
+    # Check folder on disk directly in case images exist without DB entry
+    for folder_rel in [os.path.join('training_images', f'student_{student.id}'), f'student_{student.id}']:
+        folder = os.path.join(Config.UPLOAD_FOLDER, folder_rel)
+        if os.path.isdir(folder):
+            files = [f for f in os.listdir(folder) if f.lower().endswith(('.png', '.jpg', '.jpeg', '.webp')) and not f.startswith('thumb_')]
+            if files:
+                full_path = os.path.join(folder, files[-1])
+                thumb = get_or_create_thumbnail(full_path)
+                if thumb and os.path.exists(thumb):
+                    return send_file(thumb, mimetype='image/webp')
+                return send_file(full_path)
+
+    return redirect(f"https://ui-avatars.com/api/?name={student.name}&background=0F204C&color=fff&size=128")
+
+

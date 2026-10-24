@@ -96,7 +96,7 @@
 </div>
 
 <!-- Subject-Wise Attendance Breakdown Table -->
-<div class="card fu fu3" style="margin-bottom:24px;">
+<div id="subject-attendance" class="card fu fu3 section-anchor" style="margin-bottom:24px;">
   <div class="c-hd">
     <div>
       <div class="c-title">Subject-Wise Attendance</div>
@@ -152,7 +152,7 @@
 </div>
 
 <!-- Detailed Attendance Log History -->
-<div class="card fu fu4">
+<div id="attendance-history" class="card fu fu4 section-anchor">
   <div class="c-hd">
     <div>
       <div class="c-title">Attendance History Log</div>
@@ -187,12 +187,28 @@
           </td>
           <td>{{ h.teacher_name }}</td>
           <td>
+            {% if h.remark or h.method == 'approved' %}
+            <span style="font-size:11px; padding:3px 8px; border-radius:6px; background:rgba(124, 58, 237, 0.12); color:#8b5cf6; border:1px solid rgba(124, 58, 237, 0.3); font-family:var(--font-mono); font-weight:700; display:inline-flex; align-items:center; gap:4px;">
+              <i class="fas fa-award"></i> APPROVED
+            </span>
+            {% else %}
             <span style="font-size:11px; padding:2px 8px; border-radius:4px; background:var(--glass); border:1px solid var(--b0); font-family:var(--font-mono);">
               {{ h.method|upper }}
             </span>
+            {% endif %}
           </td>
           <td>
-            {% if h.status == 'present' %}
+            {% if h.remark or h.method == 'approved' %}
+            <span class="badge" style="background:rgba(124, 58, 237, 0.15); color:#8b5cf6; border:1px solid rgba(124, 58, 237, 0.35); font-weight:700;">
+              <i class="fas fa-award"></i> Approved (OD)
+            </span>
+            {% if h.remark %}
+            <div style="font-size:11px; color:var(--t2); margin-top:4px; display:flex; align-items:flex-start; gap:5px; max-width:240px; line-height:1.3;">
+              <i class="fas fa-comment-dots" style="color:#8b5cf6; margin-top:2px;"></i>
+              <span style="word-break:break-word; font-weight:500;">{{ h.remark }}</span>
+            </div>
+            {% endif %}
+            {% elif h.status == 'present' %}
             <span class="badge bag"><i class="fas fa-check"></i> Present</span>
             {% else %}
             <span class="badge bar"><i class="fas fa-xmark"></i> Absent</span>
@@ -311,6 +327,52 @@ document.addEventListener("DOMContentLoaded", function() {
     }
   });
   {% endif %}
+
+  // Scroll to section based on URL hash (e.g. #subject-attendance, #attendance-history)
+  function scrollToHashSection() {
+    const hash = (window.location.hash || '').replace('#', '');
+    if (hash === 'subject-attendance' || hash === 'attendance-history') {
+      const el = document.getElementById(hash);
+      if (el) {
+        setTimeout(function() {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          el.classList.add('section-highlight');
+          setTimeout(function() { el.classList.remove('section-highlight'); }, 2200);
+
+          // Update active sidebar nav item
+          document.querySelectorAll('.s-nav .nav-item').forEach(function(item) { item.classList.remove('active'); });
+          const navItem = document.getElementById('nav-' + hash);
+          if (navItem) navItem.classList.add('active');
+        }, 120);
+      }
+    }
+  }
+
+  scrollToHashSection();
+  window.addEventListener('hashchange', scrollToHashSection);
+
+  // Scroll spy to dynamically sync active link in sidebar as student scrolls
+  if ('IntersectionObserver' in window) {
+    const sections = ['subject-attendance', 'attendance-history'];
+    const observer = new IntersectionObserver(function(entries) {
+      entries.forEach(function(entry) {
+        if (entry.isIntersecting) {
+          const id = entry.target.id;
+          document.querySelectorAll('.s-nav .nav-item').forEach(function(item) { item.classList.remove('active'); });
+          const navItem = document.getElementById('nav-' + id);
+          if (navItem) navItem.classList.add('active');
+        }
+      });
+    }, {
+      rootMargin: '-70px 0px -60% 0px',
+      threshold: 0.1
+    });
+
+    sections.forEach(function(id) {
+      const target = document.getElementById(id);
+      if (target) observer.observe(target);
+    });
+  }
 });
 </script>
 {% endblock %}

@@ -84,6 +84,8 @@ body{font-family:var(--font-body), var(--ff);background:var(--bg0);color:var(--t
 .nav-item i{width:18px;font-size:15px;text-align:center;}
 
 .main{flex:1;margin-left:var(--nav-w);min-height:100vh;display:flex;flex-direction:column; transition:margin-left .3s cubic-bezier(.4,0,.2,1)}
+.main.auth-main { margin-left: 0 !important; width: 100% !important; min-height: 100vh; display: flex; flex-direction: column; justify-content: center; }
+.main.auth-main .page-body { padding: 0 !important; width: 100%; min-height: 100vh; display: flex; flex-direction: column; justify-content: center; }
 .sidebar.collapsed ~ .main { margin-left: 80px; }
 
 /* Topbar */
@@ -121,6 +123,8 @@ body{font-family:var(--font-body), var(--ff);background:var(--bg0);color:var(--t
 .n-btn { background:var(--brand); color:#fff; text-align:center; padding:10px; border-radius:8px; width:100%; border:none; font-size:12px; font-weight:600; cursor:pointer; margin-top:10px; }
 
 .page-body{padding:0 30px 40px;}
+.section-anchor { scroll-margin-top: 90px; transition: box-shadow 0.4s ease, border-color 0.4s ease, transform 0.4s ease; }
+.section-highlight { border-color: var(--brand) !important; box-shadow: 0 0 0 3px rgba(91, 45, 142, 0.4), 0 8px 30px rgba(91, 45, 142, 0.25) !important; transform: translateY(-2px); }
 .card{background:var(--bg1);border:1px solid var(--b0);border-radius:16px;padding:22px;transition:border-color .2s,box-shadow .2s;box-shadow:0 2px 12px rgba(91,45,142,.06)}
 .card:hover{border-color:var(--brand);box-shadow:0 4px 20px rgba(91,45,142,.1)}
 .c-hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
@@ -186,7 +190,12 @@ tr:last-child td{border-bottom:none}tr:hover td{background:rgba(91,45,142,.04);c
   <nav class="s-nav">
     {% if current_user.role == 'admin' %}
     <a href="{{ url_for('admin.dashboard') }}" class="nav-item {% if request.endpoint == 'admin.dashboard' %}active{% endif %}"><i class="fas fa-border-all"></i> <span>Dashboard</span></a>
-    <a href="{{ url_for('admin.student_registration') }}" class="nav-item {% if request.endpoint == 'admin.student_registration' %}active{% endif %}"><i class="fas fa-id-card"></i> <span>Student Registration</span></a>
+    <a href="{{ url_for('admin.student_registration') }}" class="nav-item {% if request.endpoint == 'admin.student_registration' %}active{% endif %}">
+      <i class="fas fa-id-card"></i> <span>Student Registration</span>
+      {%- set psc = pending_students_count|default(0) %}{% if psc > 0 %}<span class="n-badge" style="background:#E67E22; color:#fff; font-size:10px; padding:2px 7px; border-radius:10px; margin-left:auto; font-weight:700;">{{psc}}</span>{% endif %}
+    </a>
+    <a href="{{ url_for('admin.student_training') }}" class="nav-item {% if request.endpoint == 'admin.student_training' %}active{% endif %}"><i class="fas fa-brain"></i> <span>Student Training</span></a>
+    <a href="{{ url_for('admin.model_evaluation') }}" class="nav-item {% if request.endpoint == 'admin.model_evaluation' %}active{% endif %}"><i class="fas fa-chart-pie"></i> <span>Model Evaluation</span></a>
     <a href="{{ url_for('admin.analytics') }}" class="nav-item {% if request.endpoint == 'admin.analytics' %}active{% endif %}"><i class="fas fa-chart-column"></i> <span>Analytics</span></a>
     <a href="{{ url_for('admin.staff_log') }}" class="nav-item {% if request.endpoint == 'admin.staff_log' %}active{% endif %}">
   <i class="fas fa-users-viewfinder" style="width:20px;text-align:center"></i> <span>Staff Log</span>
@@ -195,17 +204,109 @@ tr:last-child td{border-bottom:none}tr:hover td{background:rgba(91,45,142,.04);c
       <i class="fas fa-certificate"></i> <span>Staff Approvals</span>
       {%- set pc = pending_approvals_count|default(0) %}{% if pc > 0 %}<span class="n-badge">{{pc}}</span>{% endif %}
     </a>
+    <a href="{{ url_for('admin.permissions') }}" class="nav-item {% if request.endpoint == 'admin.permissions' %}active{% endif %}"><i class="fas fa-shield-halved"></i> <span>Permissions</span></a>
+    <a href="{{ url_for('admin.audit_logs') }}" class="nav-item {% if request.endpoint == 'admin.audit_logs' %}active{% endif %}"><i class="fas fa-list-check"></i> <span>Audit Logs</span></a>
     <a href="{{ url_for('admin.settings') }}" class="nav-item {% if request.endpoint == 'admin.settings' %}active{% endif %}"><i class="fas fa-cog"></i> <span>Settings</span></a>
     
     <div style="margin-top:auto; padding-top:40px;">
-        <a href="#" class="nav-item"><i class="fas fa-question-circle"></i> <span>Support</span></a>
+        <a href="{{ url_for('auth.logout') }}" class="nav-item"><i class="fas fa-arrow-right-from-bracket"></i> <span>Log Out</span></a>
+    </div>
+
+    {% elif current_user.role == 'director' %}
+    <a href="{{ url_for('director.dashboard') }}" class="nav-item {% if request.endpoint == 'director.dashboard' %}active{% endif %}"><i class="fas fa-border-all"></i> <span>Dashboard</span></a>
+    <a href="{{ url_for('admin.analytics') }}" class="nav-item {% if request.endpoint == 'admin.analytics' %}active{% endif %}"><i class="fas fa-chart-line"></i> <span>Analytics</span></a>
+    
+    <div style="margin-top:auto; padding-top:40px;">
+        <a href="{{ url_for('auth.logout') }}" class="nav-item"><i class="fas fa-arrow-right-from-bracket"></i> <span>Log Out</span></a>
+    </div>
+
+    {% elif current_user.role == 'hod' %}
+    <div class="s-sec">COMMAND CENTER</div>
+    {% if has_permission('view_dashboard') %}
+    <a href="{{ url_for('hod.dashboard') }}" class="nav-item {% if request.endpoint == 'hod.dashboard' %}active{% endif %}">
+      <i class="fas fa-gauge-high"></i> <span>Overview</span>
+    </a>
+    {% endif %}
+
+    <div class="s-sec">ACADEMIC &amp; ROSTER</div>
+    {% if has_permission('view_classes') %}
+    <a href="{{ url_for('hod.classes') }}" class="nav-item {% if request.endpoint in ['hod.classes', 'hod.class_detail'] %}active{% endif %}">
+      <i class="fas fa-users-rectangle"></i> <span>Classes &amp; Divisions</span>
+    </a>
+    {% endif %}
+
+    {% if has_permission('view_teachers') %}
+    <a href="{{ url_for('hod.faculty') }}" class="nav-item {% if request.endpoint in ['hod.faculty', 'hod.faculty_profile'] %}active{% endif %}">
+      <i class="fas fa-chalkboard-user"></i> <span>Faculty Directory</span>
+    </a>
+    {% endif %}
+
+    {% if has_permission('approve_teacher') or has_permission('view_classes') %}
+    <a href="{{ url_for('hod.assignments') }}" class="nav-item {% if request.endpoint == 'hod.assignments' %}active{% endif %}">
+      <i class="fas fa-user-check"></i> <span>Teacher Assignments</span>
+    </a>
+    {% endif %}
+
+    {% if has_permission('view_subjects') %}
+    <a href="{{ url_for('hod.subjects') }}" class="nav-item {% if request.endpoint == 'hod.subjects' %}active{% endif %}">
+      <i class="fas fa-book-open"></i> <span>Subject Management</span>
+    </a>
+    {% endif %}
+
+    {% if has_permission('view_students') %}
+    <a href="{{ url_for('hod.students') }}" class="nav-item {% if request.endpoint in ['hod.students', 'hod.student_search'] %}active{% endif %}">
+      <i class="fas fa-user-graduate"></i> <span>Students Directory</span>
+    </a>
+    {% endif %}
+
+    <div class="s-sec">VERIFICATION &amp; AI</div>
+    {% if has_permission('approve_student') %}
+    <a href="{{ url_for('hod.student_verification') }}" class="nav-item {% if request.endpoint == 'hod.student_verification' %}active{% endif %}">
+      <i class="fas fa-id-card"></i> <span>Student Verification</span>
+      {% set psc = pending_students_count|default(0) %}
+      {% if psc > 0 %}<span class="n-badge" style="background:#E67E22; color:#fff; font-size:10px; padding:2px 7px; border-radius:10px; margin-left:auto; font-weight:700;">{{psc}}</span>{% endif %}
+    </a>
+    {% endif %}
+
+    {% if has_permission('approve_teacher') %}
+    <a href="{{ url_for('hod.approvals') }}" class="nav-item {% if request.endpoint == 'hod.approvals' %}active{% endif %}">
+      <i class="fas fa-certificate"></i> <span>Class Approvals</span>
+      {% set pac = pending_approvals_count|default(0) %}
+      {% if pac > 0 %}<span class="n-badge" style="background:var(--red); color:#fff; font-size:10px; padding:2px 7px; border-radius:10px; margin-left:auto; font-weight:700;">{{pac}}</span>{% endif %}
+    </a>
+    {% endif %}
+
+    {% if has_permission('view_students') %}
+    <a href="{{ url_for('hod.training_status') }}" class="nav-item {% if request.endpoint == 'hod.training_status' %}active{% endif %}">
+      <i class="fas fa-brain"></i> <span>AI Training Status</span>
+    </a>
+    {% endif %}
+
+    {% if has_permission('view_reports') or has_permission('view_dashboard') %}
+    <a href="{{ url_for('hod.audit_history') }}" class="nav-item {% if request.endpoint == 'hod.audit_history' %}active{% endif %}">
+      <i class="fas fa-clock-rotate-left"></i> <span>Audit History</span>
+    </a>
+    {% endif %}
+
+    <div style="margin-top:auto; padding-top:40px;">
         <a href="{{ url_for('auth.logout') }}" class="nav-item"><i class="fas fa-arrow-right-from-bracket"></i> <span>Log Out</span></a>
     </div>
 
     {% elif current_user.role == 'student' %}
-    <a href="{{ url_for('student.dashboard') }}" class="nav-item {% if request.endpoint == 'student.dashboard' %}active{% endif %}"><i class="fas fa-gauge-high"></i> <span>My Dashboard</span></a>
-    <a href="{{ url_for('student.dashboard') }}#subject-attendance" class="nav-item"><i class="fas fa-book-open"></i> <span>Subject Attendance</span></a>
-    <a href="{{ url_for('student.dashboard') }}#attendance-history" class="nav-item"><i class="fas fa-clock-rotate-left"></i> <span>Attendance History</span></a>
+    <a href="{{ url_for('student.dashboard') }}" class="nav-item {% if request.endpoint == 'student.dashboard' %}active{% endif %}" id="nav-student-dashboard" onclick="handleDashboardScroll(event)"><i class="fas fa-gauge-high"></i> <span>My Dashboard</span></a>
+    <a href="{{ url_for('student.face_verification') }}" class="nav-item {% if request.endpoint == 'student.face_verification' %}active{% endif %}" id="nav-face-verification">
+      <i class="fas fa-id-badge"></i> <span>My Face Photos</span>
+      {% set svs = student_verification_status|default('NOT_SUBMITTED') %}
+      {% if svs == 'RESUBMISSION_REQUIRED' %}
+        <span class="n-badge" style="background:var(--red); color:#fff; font-size:9.5px; padding:2px 6px; border-radius:10px; margin-left:auto; font-weight:700;">Action</span>
+      {% elif svs == 'PENDING_TEACHER' %}
+        <span class="n-badge" style="background:#E67E22; color:#fff; font-size:9.5px; padding:2px 6px; border-radius:10px; margin-left:auto; font-weight:700;">Review</span>
+      {% elif svs == 'TEACHER_APPROVED' %}
+        <span class="n-badge" style="background:var(--green); color:#fff; font-size:9.5px; padding:2px 6px; border-radius:10px; margin-left:auto; font-weight:700;">✓</span>
+      {% endif %}
+    </a>
+    <a href="{{ url_for('student.dashboard') }}#subject-attendance" class="nav-item" id="nav-subject-attendance" onclick="handleStudentNavScroll(event, 'subject-attendance')"><i class="fas fa-book-open"></i> <span>Subject Attendance</span></a>
+    <a href="{{ url_for('student.dashboard') }}#attendance-history" class="nav-item" id="nav-attendance-history" onclick="handleStudentNavScroll(event, 'attendance-history')"><i class="fas fa-clock-rotate-left"></i> <span>Attendance History</span></a>
     
     <div style="margin-top:auto; padding-top:40px;">
         <a href="javascript:void(0)" onclick="openModal('modalChangePw')" class="nav-item"><i class="fas fa-key"></i> <span>Change Password</span></a>
@@ -214,10 +315,17 @@ tr:last-child td{border-bottom:none}tr:hover td{background:rgba(91,45,142,.04);c
 
     {% else %}
     <a href="{{ url_for('teacher.dashboard') }}" class="nav-item {% if request.endpoint == 'teacher.dashboard' %}active{% endif %}"><i class="fas fa-gauge-high"></i> <span>Dashboard</span></a>
+    <a href="{{ url_for('teacher.photo_verifications') }}" class="nav-item {% if request.endpoint in ['teacher.photo_verifications', 'teacher.photo_verification_detail'] %}active{% endif %}">
+      <i class="fas fa-id-card-clip"></i> <span>Photo Review Requests</span>
+      {% set pprc = pending_photo_reviews_count|default(0) %}
+      {% if pprc > 0 %}
+        <span class="n-badge" style="background:var(--red); color:#fff; font-size:10px; padding:2px 7px; border-radius:10px; margin-left:auto; font-weight:700;">{{ pprc }}</span>
+      {% endif %}
+    </a>
     <a href="{{ url_for('teacher.mark_attendance') }}" class="nav-item {% if request.endpoint == 'teacher.mark_attendance' %}active{% endif %}"><i class="fas fa-camera"></i> <span>Mark Attendance</span></a>
     <a href="{{ url_for('teacher.records') }}" class="nav-item {% if request.endpoint == 'teacher.records' %}active{% endif %}"><i class="fas fa-list-check"></i> <span>Records & Export</span></a>
     <!-- Classes & Lectures collapsible dropdown -->
-    <div class="nav-group {% if request.endpoint in ['teacher.classes','teacher.lectures'] %}open{% endif %}">
+    <div class="nav-group {% if request.endpoint in ['teacher.classes','teacher.lectures','teacher.class_allotments','teacher.my_class'] %}open{% endif %}">
       <div class="nav-group-header nav-item" onclick="toggleNavGroup(this)" style="cursor:pointer">
         <i class="fas fa-chalkboard-user"></i>
         <span>Classes &amp; Lectures</span>
@@ -226,6 +334,12 @@ tr:last-child td{border-bottom:none}tr:hover td{background:rgba(91,45,142,.04);c
       <div class="nav-group-body">
         <a href="{{ url_for('teacher.classes') }}" class="nav-item nav-sub {% if request.endpoint == 'teacher.classes' %}active{% endif %}"><i class="fas fa-users-rectangle"></i> <span>Classes</span></a>
         <a href="{{ url_for('teacher.lectures') }}" class="nav-item nav-sub {% if request.endpoint == 'teacher.lectures' %}active{% endif %}"><i class="fas fa-calendar-days"></i> <span>Lectures</span></a>
+        <a href="{{ url_for('teacher.class_allotments') }}" class="nav-item nav-sub {% if request.endpoint in ['teacher.class_allotments', 'teacher.my_class'] %}active{% endif %}">
+          <i class="fas fa-user-gear"></i> <span>Class Allotments</span>
+          {% if current_user.is_class_teacher %}
+            <span class="n-badge" style="background:var(--brand); color:#fff; font-size:9px; padding:2px 5px; border-radius:8px; margin-left:auto; font-weight:700;">CT</span>
+          {% endif %}
+        </a>
       </div>
     </div>
     <div style="margin-top:auto; padding-top:40px;">
@@ -236,7 +350,7 @@ tr:last-child td{border-bottom:none}tr:hover td{background:rgba(91,45,142,.04);c
 </aside>
 {% endif %}
 
-<div class="main">
+<div class="main {% if not current_user.is_authenticated %}auth-main{% endif %}">
   {% if current_user.is_authenticated %}
   <header class="topbar">
     <div class="search-container">
@@ -247,6 +361,9 @@ tr:last-child td{border-bottom:none}tr:hover td{background:rgba(91,45,142,.04);c
     <div class="topbar-right">
       <button class="icon-btn" onclick="togglePopup('notifPopup')">
         <i class="fas fa-bell"></i>
+        {% if unread_notifications_count|default(0) > 0 %}
+        <span class="badge-dot"></span>
+        {% endif %}
       </button>
       <button class="icon-btn" onclick="toggleTheme()"><i class="fas fa-moon" id="theme-icon"></i></button>
       
@@ -262,17 +379,44 @@ tr:last-child td{border-bottom:none}tr:hover td{background:rgba(91,45,142,.04);c
     </div>
     
     <!-- Notification Popup -->
-    <div class="notif-popup" id="notifPopup">
+    <div class="notif-popup" id="notifPopup" style="max-height:420px; overflow-y:auto;">
       <div class="n-head">
         <div class="n-title">Notifications</div>
+        {% if unread_notifications_count|default(0) > 0 %}
+        <span class="n-badge-pill">{{ unread_notifications_count }} new</span>
+        {% endif %}
       </div>
-      <div style="text-align:center; padding:24px 0; color:var(--t2); font-size:13px;">
-        <i class="fas fa-bell-slash" style="font-size:20px; display:block; margin-bottom:8px; opacity:0.3;"></i>
-        No new notifications
-      </div>
+      {% if user_notifications and user_notifications|length > 0 %}
+        <div style="display:flex; flex-direction:column; gap:12px; margin-top:8px;">
+          {% for n in user_notifications %}
+          <div class="n-item" style="opacity:{{ '1' if not n.is_read else '0.7' }}; border-bottom:1px solid var(--b0); padding-bottom:8px;">
+            <div class="n-dot {{ 'purple' if n.category=='info' else 'blue' if n.category=='success' else '' }}"></div>
+            <div style="flex:1;">
+              {% if n.link_url %}
+              <a href="{{ n.link_url }}" onclick="fetch('/notifications/read/{{ n.id }}', {method:'POST'})" style="text-decoration:none; color:inherit;">
+                <div class="n-text" style="font-size:12px; font-weight:600; color:var(--t0);">{{ n.title }}</div>
+                <div style="font-size:11px; color:var(--t1); margin-top:2px;">{{ n.message }}</div>
+              </a>
+              {% else %}
+                <div class="n-text" style="font-size:12px; font-weight:600; color:var(--t0);">{{ n.title }}</div>
+                <div style="font-size:11px; color:var(--t1); margin-top:2px;">{{ n.message }}</div>
+              {% endif %}
+              <div class="n-time" style="font-size:10px; color:var(--t2); margin-top:2px;">{{ n.created_at.strftime('%d %b %H:%M') if n.created_at else '' }}</div>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        <button class="n-btn" onclick="fetch('/notifications/read-all', {method:'POST'}).then(()=>location.reload())">Mark All Read</button>
+      {% else %}
+        <div style="text-align:center; padding:24px 0; color:var(--t2); font-size:13px;">
+          <i class="fas fa-bell-slash" style="font-size:20px; display:block; margin-bottom:8px; opacity:0.3;"></i>
+          No new notifications
+        </div>
+      {% endif %}
     </div>
   </header>
   {% endif %}
+
   <div class="page-body">
     {% with messages = get_flashed_messages(with_categories=true) %}
     {% for cat, msg in messages %}
@@ -333,8 +477,48 @@ if (localStorage.getItem('theme') === 'dark') {
   if(icon) icon.className = 'fas fa-sun';
 }
 
+// Student Sidebar Navigation & Smooth Section Scrolling
+function handleStudentNavScroll(e, sectionId) {
+  const target = document.getElementById(sectionId);
+  if (target) {
+    if (e) e.preventDefault();
+    history.pushState(null, null, '#' + sectionId);
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    target.classList.add('section-highlight');
+    setTimeout(function() { target.classList.remove('section-highlight'); }, 2200);
+
+    // Update active nav styling
+    document.querySelectorAll('.s-nav .nav-item').forEach(function(el) { el.classList.remove('active'); });
+    const navEl = document.getElementById('nav-' + sectionId);
+    if (navEl) navEl.classList.add('active');
+
+    // Close mobile sidebar if open
+    if (window.innerWidth < 900) {
+      const s = document.getElementById('sidebar');
+      if (s) s.classList.remove('open');
+    }
+  }
+}
+
+function handleDashboardScroll(e) {
+  if (window.location.pathname.indexOf('/student/dashboard') !== -1) {
+    if (e) e.preventDefault();
+    history.pushState(null, null, window.location.pathname);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    document.querySelectorAll('.s-nav .nav-item').forEach(function(el) { el.classList.remove('active'); });
+    const navEl = document.getElementById('nav-student-dashboard');
+    if (navEl) navEl.classList.add('active');
+
+    if (window.innerWidth < 900) {
+      const s = document.getElementById('sidebar');
+      if (s) s.classList.remove('open');
+    }
+  }
+}
+
 if(window.innerWidth<900){const b=document.getElementById('menu-btn');if(b)b.style.display='flex'}
 document.addEventListener('click',e=>{const s=document.getElementById('sidebar');if(s&&window.innerWidth<900&&s.classList.contains('open')&&!s.contains(e.target)&&(!e.target.closest('#menu-btn')))s.classList.remove('open')});
+
 function openModal(id){document.getElementById(id).classList.add('open')}
 function closeModal(id){document.getElementById(id).classList.remove('open')}
 document.querySelectorAll('.mbg').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)m.classList.remove('open')}));

@@ -25,6 +25,37 @@
 </div>
 {% endif %}
 
+{% if current_user.is_class_teacher %}
+<div class="card fu fu1" style="margin-bottom:20px; background:linear-gradient(135deg, rgba(91,45,142,.08), rgba(156,111,255,.04)); border:1px solid rgba(91,45,142,.25);">
+  <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:14px;">
+    <div style="display:flex; align-items:center; gap:14px;">
+      <div style="width:44px; height:44px; border-radius:12px; background:linear-gradient(135deg, var(--brand), var(--brand-l)); color:#fff; display:flex; align-items:center; justify-content:center; font-size:18px; box-shadow:0 4px 14px rgba(91,45,142,.3);">
+        <i class="fas fa-crown"></i>
+      </div>
+      <div>
+        <div style="font-family:var(--fd); font-size:15.5px; font-weight:800; color:var(--t0);">
+          Class Teacher Portal &mdash;
+          {% for cls in current_user.active_class_teacher_classes %}
+            <span style="color:var(--brand);">{{ cls.full_name }}</span>{% if not loop.last %}, {% endif %}
+          {% endfor %}
+        </div>
+        <div style="font-size:12.5px; color:var(--t1); margin-top:2px;">
+          You are empowered to allot subject-wise faculty and review student biometric submissions for your class.
+        </div>
+      </div>
+    </div>
+    <div style="display:flex; gap:10px;">
+      <a href="{{ url_for('teacher.class_allotments') }}" class="btn bp btn-sm">
+        <i class="fas fa-user-gear"></i> Manage Subject Faculty
+      </a>
+      <a href="{{ url_for('teacher.photo_verifications') }}" class="btn bs btn-sm">
+        <i class="fas fa-id-card-clip"></i> Photo Verifications
+      </a>
+    </div>
+  </div>
+</div>
+{% endif %}
+
 {% if not subjects %}
 <div class="card fu fu1" style="margin-bottom:20px;background:rgba(255,217,61,.05);border-color:rgba(255,217,61,.2)">
   <div style="display:flex;align-items:center;gap:16px">

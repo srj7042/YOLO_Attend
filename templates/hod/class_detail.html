@@ -1,0 +1,339 @@
+{% extends "base.html" %}
+{% block title %}{{ cls.full_name }} — Class Roster & Details — SmartAttend{% endblock %}
+
+{% block content %}
+<style>
+.class-header-card {
+  background: var(--bg1);
+  border: 1px solid var(--b0);
+  border-radius: 18px;
+  padding: 24px;
+  margin-bottom: 24px;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.02);
+}
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.kpi-card {
+  background: var(--bg1);
+  border: 1px solid var(--b0);
+  border-radius: 14px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+}
+.kpi-val {
+  font-family: var(--font-heading);
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--t0);
+  line-height: 1.1;
+  margin-bottom: 4px;
+}
+.kpi-lbl {
+  font-size: 11.5px;
+  color: var(--t2);
+  text-transform: uppercase;
+  font-weight: 600;
+}
+.roster-card {
+  background: var(--bg1);
+  border: 1px solid var(--b0);
+  border-radius: 16px;
+  padding: 20px;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.02);
+}
+.search-filter-box {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(12, 15, 26, 0.6);
+  backdrop-filter: blur(5px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+}
+.modal-overlay.active {
+  display: flex;
+}
+.modal-box {
+  background: var(--bg1);
+  border: 1px solid var(--b0);
+  border-radius: 18px;
+  width: 90%;
+  max-width: 520px;
+  box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+  overflow: hidden;
+  animation: modalIn .25s cubic-bezier(.34,1.56,.64,1);
+}
+@keyframes modalIn {
+  from { opacity: 0; transform: translateY(16px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.modal-head {
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--b0);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.modal-body { padding: 24px; }
+.modal-footer {
+  padding: 16px 24px;
+  border-top: 1px solid var(--b0);
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  background: var(--bg0);
+}
+</style>
+
+<!-- Breadcrumbs & Header -->
+<div style="margin-bottom: 20px;" class="fu fu1">
+  <a href="{{ url_for('hod.classes') }}" style="color: var(--brand); text-decoration: none; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; margin-bottom: 10px;">
+    <i class="fas fa-arrow-left"></i> Back to Classes Directory
+  </a>
+  <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 14px;">
+    <div>
+      <h1 style="font-family: var(--font-heading); font-size: 28px; font-weight: 800; color: var(--t0); margin-bottom: 4px;">
+        {{ cls.full_name }}
+      </h1>
+      <p style="font-size: 14px; color: var(--t2);">
+        <i class="fas fa-building" style="color: var(--brand);"></i> {{ dept.name }} &bull; Academic Year {{ cls.year or 'N/A' }} &bull; Division {{ cls.section or 'N/A' }}
+      </p>
+    </div>
+    <div style="display: flex; gap: 10px;">
+      <button class="btn bs" onclick="openAssignCTModal()">
+        <i class="fas fa-chalkboard-user"></i> {% if current_ct %}Change Class Teacher{% else %}Assign Class Teacher{% endif %}
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- KPI Cards -->
+<div class="kpi-grid fu fu2">
+  <div class="kpi-card">
+    <div class="kpi-val">{{ total_students }}</div>
+    <div class="kpi-lbl">Enrolled Students</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-val" style="font-size: 16px; font-weight: 700; height: 32px; display: flex; align-items: center;">
+      {% if current_ct %}
+        {{ current_ct.name }}
+      {% else %}
+        <span style="color: var(--accent);">Unassigned</span>
+      {% endif %}
+    </div>
+    <div class="kpi-lbl">Class Teacher</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-val">{{ subjects|length }}</div>
+    <div class="kpi-lbl">Curriculum Subjects</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-val" style="color: var(--green);">{{ att_pct }}%</div>
+    <div class="kpi-lbl">Overall Attendance Rate</div>
+  </div>
+</div>
+
+<!-- Subjects Assigned to this Class -->
+<div class="card fu fu3" style="margin-bottom: 24px;">
+  <div class="c-hd">
+    <div>
+      <div class="c-title"><i class="fas fa-book-open" style="color: var(--brand); margin-right: 6px;"></i> Class Subjects</div>
+      <div class="c-sub">Subjects and instructors mapped to {{ cls.full_name }}</div>
+    </div>
+  </div>
+  <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px;">
+    {% for s in subjects %}
+    <div style="background: var(--bg0); border-radius: 12px; padding: 14px; border: 1px solid var(--b0);">
+      <div style="font-weight: 700; font-size: 14px; color: var(--t0);">{{ s.name }}</div>
+      <div style="font-size: 11.5px; color: var(--t2); margin-top: 2px;">
+        Code: <code>{{ s.code or 'N/A' }}</code> &bull; {{ s.credits }} Credits
+      </div>
+      <div style="margin-top: 10px; font-size: 12px;">
+        <span style="color: var(--t2); font-size: 10.5px; text-transform: uppercase; font-weight: 700;">Faculty:</span>
+        {% if s.active_teachers %}
+          {% for t in s.active_teachers %}
+          <div style="font-weight: 600; color: var(--brand); margin-top: 2px;">{{ t.name }}</div>
+          {% endfor %}
+        {% else %}
+          <div style="color: var(--accent); font-weight: 600; margin-top: 2px;">Unassigned</div>
+        {% endif %}
+      </div>
+    </div>
+    {% else %}
+    <div style="color: var(--t2); font-size: 13px; padding: 10px 0;">No subjects registered for this class yet.</div>
+    {% endfor %}
+  </div>
+</div>
+
+<!-- Student Roster Table -->
+<div class="roster-card fu fu4">
+  <div class="search-filter-box">
+    <div>
+      <h3 style="font-family: var(--font-heading); font-size: 18px; font-weight: 800; color: var(--t0); margin: 0 0 2px;">
+        Student Roster
+      </h3>
+      <div style="font-size: 12px; color: var(--t2);">All students enrolled in this division</div>
+    </div>
+    <form method="GET" action="{{ url_for('hod.class_detail', class_id=cls.id) }}" style="display: flex; gap: 10px; flex-wrap: wrap;">
+      <input type="text" name="q" value="{{ search_query }}" placeholder="Search name, roll, reg no..." class="fc" style="width: 200px; padding: 7px 12px; font-size: 13px;">
+      
+      <select name="status" class="fc" style="width: 140px; padding: 7px 12px; font-size: 13px;" onchange="this.form.submit()">
+        <option value="">All Statuses</option>
+        <option value="Trained" {% if status_filter == 'Trained' %}selected{% endif %}>Trained</option>
+        <option value="Training" {% if status_filter == 'Training' %}selected{% endif %}>Training</option>
+        <option value="Not Trained" {% if status_filter == 'Not Trained' %}selected{% endif %}>Not Trained</option>
+      </select>
+
+      <button type="submit" class="btn bp btn-sm"><i class="fas fa-search"></i> Search</button>
+      {% if search_query or status_filter %}
+      <a href="{{ url_for('hod.class_detail', class_id=cls.id) }}" class="btn bs btn-sm"><i class="fas fa-rotate-left"></i></a>
+      {% endif %}
+    </form>
+  </div>
+
+  {% if students %}
+  <div style="overflow-x: auto;">
+    <table>
+      <thead>
+        <tr>
+          <th>Roll No</th>
+          <th>Student</th>
+          <th>Registration ID</th>
+          <th>Email Address</th>
+          <th>Phone</th>
+          <th>AI Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in students %}
+        <tr>
+          <td><strong style="font-family: var(--font-mono); font-size: 14px;">{{ s.roll_number or '—' }}</strong></td>
+          <td>
+            <div style="display: flex; align-items: center; gap: 10px;">
+              {% if s.primary_photo_url %}
+              <img src="{{ s.primary_photo_url }}" alt="{{ s.name }}" style="width: 34px; height: 34px; border-radius: 50%; object-fit: cover; border: 1px solid var(--b0);">
+              {% else %}
+              <div style="width: 34px; height: 34px; border-radius: 50%; background: rgba(15,32,76,0.1); color: var(--brand); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700;">
+                {{ s.name[:2].upper() if s.name else 'ST' }}
+              </div>
+              {% endif %}
+              <div>
+                <div style="font-weight: 700; color: var(--t0);">{{ s.name }}</div>
+                <div style="font-size: 11px; color: var(--t2);">{{ s.branch or dept.code }}</div>
+              </div>
+            </div>
+          </td>
+          <td><code>{{ s.registration_number or s.student_id or 'N/A' }}</code></td>
+          <td>{{ s.email or 'N/A' }}</td>
+          <td>{{ s.phone or 'N/A' }}</td>
+          <td>
+            {% if s.status_label == 'Trained' %}
+            <span class="badge bag"><i class="fas fa-circle-check"></i> Trained</span>
+            {% elif s.status_label == 'Training' %}
+            <span class="badge bay"><i class="fas fa-spinner fa-spin"></i> In Training</span>
+            {% else %}
+            <span class="badge bar"><i class="fas fa-circle-xmark"></i> Not Trained</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Pagination -->
+  {% if pagination and pagination.pages > 1 %}
+  <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--b0);">
+    <div style="font-size: 12.5px; color: var(--t2);">
+      Showing page {{ pagination.page }} of {{ pagination.pages }} ({{ total_students }} total students)
+    </div>
+    <div style="display: flex; gap: 6px;">
+      {% if pagination.has_prev %}
+      <a href="{{ url_for('hod.class_detail', class_id=cls.id, page=pagination.prev_num, q=search_query, status=status_filter) }}" class="btn bs btn-sm">
+        <i class="fas fa-chevron-left"></i> Prev
+      </a>
+      {% endif %}
+      {% if pagination.has_next %}
+      <a href="{{ url_for('hod.class_detail', class_id=cls.id, page=pagination.next_num, q=search_query, status=status_filter) }}" class="btn bs btn-sm">
+        Next <i class="fas fa-chevron-right"></i>
+      </a>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% else %}
+  <div style="text-align: center; padding: 40px; color: var(--t2);">
+    <i class="fas fa-users-slash" style="font-size: 32px; margin-bottom: 10px; display: block; opacity: 0.5;"></i>
+    No students found matching your criteria.
+  </div>
+  {% endif %}
+</div>
+
+<!-- Assign Class Teacher Modal -->
+<div class="modal-overlay" id="assignCTModal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <div style="font-family: var(--font-heading); font-size: 18px; font-weight: 800; color: var(--t0);">
+        <i class="fas fa-chalkboard-user" style="color: var(--brand); margin-right: 6px;"></i> Assign Class Teacher
+      </div>
+      <button type="button" class="icon-btn" onclick="closeAssignCTModal()"><i class="fas fa-xmark"></i></button>
+    </div>
+    <form method="POST" action="{{ url_for('hod.assign_class_teacher') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="class_id" value="{{ cls.id }}">
+      <div class="modal-body">
+        <div class="fg">
+          <label class="fl">Target Class</label>
+          <input type="text" class="fc" value="{{ cls.full_name }}" disabled style="background: var(--bg0); font-weight: 700;">
+        </div>
+        <div class="fg">
+          <label class="fl">Department Teacher *</label>
+          <select name="teacher_id" class="fc" required>
+            <option value="">-- Select Teacher --</option>
+            {% for t in eligible_teachers %}
+            <option value="{{ t.id }}" {% if current_ct and current_ct.id == t.id %}selected{% endif %}>
+              {{ t.name }} (Emp ID: {{ t.employee_id or 'N/A' }})
+            </option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="fg">
+          <label class="fl">Academic Session</label>
+          <input type="text" name="academic_year" class="fc" value="2026-2027">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn bs" onclick="closeAssignCTModal()">Cancel</button>
+        <button type="submit" class="btn bp"><i class="fas fa-check"></i> Save Assignment</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+function openAssignCTModal() {
+  document.getElementById('assignCTModal').classList.add('active');
+}
+function closeAssignCTModal() {
+  document.getElementById('assignCTModal').classList.remove('active');
+}
+document.getElementById('assignCTModal').addEventListener('click', function(e) {
+  if (e.target === this) this.classList.remove('active');
+});
+</script>
+{% endblock %}

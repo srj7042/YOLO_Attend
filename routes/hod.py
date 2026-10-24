@@ -1,0 +1,1392 @@
+from flask import Blueprint, render_template, redirect, url_for, request, flash, jsonify
+from flask_login import login_required, current_user
+from extensions import db
+from models import (
+    User, Class, Subject, Student, AttendanceRecord, ApprovalRequest,
+    Department, PendingStudent, AuditLog, ClassTeacherAssignment,
+    SubjectTeacherAssignment, generate_registration_and_roll_number
+)
+from utils.auth_utils import role_required, log_audit_event
+from utils.hod_service import (
+    get_hod_department, get_hod_dept_ids, is_class_in_hod_scope,
+    is_subject_in_hod_scope, is_faculty_in_hod_scope, is_student_in_hod_scope,
+    get_department_stats, assign_class_teacher_transaction,
+    deactivate_class_teacher_transaction, assign_subject_teacher_transaction,
+    deactivate_subject_teacher_transaction, search_students_scoped
+)
+from datetime import datetime, date, timedelta
+from sqlalchemy import or_, and_, func
+from flask_wtf.csrf import validate_csrf
+from wtforms import ValidationError
+import json
+
+hod_bp = Blueprint('hod', __name__)
+
+def verify_csrf():
+    """Validates CSRF token for state-changing requests."""
+    from flask import current_app
+    if not current_app.config.get('WTF_CSRF_ENABLED', True) or current_app.config.get('TESTING', False):
+        return True, None
+    token = request.form.get('csrf_token') or request.headers.get('X-CSRFToken') or request.headers.get('X-CSRF-Token')
+    if not token:
+        return False, "CSRF token missing from request."
+    try:
+        validate_csrf(token)
+        return True, None
+    except (ValidationError, Exception) as e:
+        return False, f"CSRF validation failed: {str(e)}"
+
+# ==========================================
+# 1. HOD DASHBOARD
+# ==========================================
+@hod_bp.route('/dashboard')
+@login_required
+@role_required('hod', 'admin')
+def dashboard():
+    dept = get_hod_department(current_user)
+    if not dept:
+        return render_template(
+            'hod/no_department.html',
+            title="Department Not Assigned",
+            message="Your account is not currently assigned to any academic department. Please contact a system administrator to link your department."
+        ), 200
+
+    stats = get_department_stats(dept, current_user)
+    dept_id = dept.id
+    dept_name = dept.name
+
+    classes = Class.query.filter_by(department_id=dept_id).order_by(Class.year.asc(), Class.section.asc()).all()
+    class_ids = [c.id for c in classes]
+
+    # Department faculty
+    teachers = User.query.filter(
+        User.role == 'teacher',
+        or_(
+            func.lower(User.department) == dept_name.lower(),
+            func.lower(User.department) == dept.code.lower()
+        )
+    ).order_by(User.name.asc()).all()
+
+    # Subjects
+    subjects = Subject.query.filter(Subject.class_id.in_(class_ids or [0])).all()
+    subj_ids = [s.id for s in subjects]
+
+    # Attendance statistics
+    today = date.today()
+    today_attendance_count = AttendanceRecord.query.filter(
+        AttendanceRecord.subject_id.in_(subj_ids or [0]),
+        AttendanceRecord.date == today
+    ).count()
+
+    today_present = AttendanceRecord.query.filter(
+        AttendanceRecord.subject_id.in_(subj_ids or [0]),
+        AttendanceRecord.date == today,
+        AttendanceRecord.status == 'present'
+    ).count()
+
+    today_pct = round((today_present / today_attendance_count * 100) if today_attendance_count else 0, 1)
+
+    # Pending approvals
+    pending_approvals = ApprovalRequest.query.filter(
+        ApprovalRequest.class_id.in_(class_ids or [0]),
+        ApprovalRequest.status == 'pending'
+    ).order_by(ApprovalRequest.created_at.desc()).limit(10).all()
+
+    # Weekly attendance trend
+    start_of_week = today - timedelta(days=today.weekday())
+    weekly = []
+    for i in range(7):
+        d = start_of_week + timedelta(days=i)
+        p = AttendanceRecord.query.filter(
+            AttendanceRecord.subject_id.in_(subj_ids or [0]),
+            AttendanceRecord.date == d,
+            AttendanceRecord.status == 'present'
+        ).count()
+        a = AttendanceRecord.query.filter(
+            AttendanceRecord.subject_id.in_(subj_ids or [0]),
+            AttendanceRecord.date == d,
+            AttendanceRecord.status == 'absent'
+        ).count()
+        weekly.append({'date': d.strftime('%a'), 'present': p, 'absent': a})
+
+    return render_template(
+        'hod/dashboard.html',
+        dept=dept,
+        dept_name=dept_name,
+        stats=stats,
+        today=today.strftime('%B %d, %Y'),
+        today_attendance_count=today_attendance_count,
+        today_pct=today_pct,
+        classes=classes,
+        teachers=teachers[:8],
+        pending_approvals=pending_approvals,
+        weekly=json.dumps(weekly)
+    )
+
+# ==========================================
+# 2. CLASSES & DIVISIONS MANAGEMENT
+# ==========================================
+@hod_bp.route('/classes')
+@login_required
+@role_required('hod', 'admin')
+def classes():
+    dept = get_hod_department(current_user)
+    if not dept:
+        flash("No authorized department found for your account.", "error")
+        return redirect(url_for('hod.dashboard'))
+
+    # Filters
+    year_filter = request.args.get('year', type=int)
+    section_filter = request.args.get('section', '').strip()
+    status_filter = request.args.get('status', '').strip() # 'active', 'archived', 'all'
+    ct_filter = request.args.get('ct', '').strip() # 'assigned', 'unassigned'
+
+    q = Class.query.filter_by(department_id=dept.id)
+
+    if year_filter:
+        q = q.filter(Class.year == year_filter)
+    if section_filter and section_filter.lower() != 'all':
+        q = q.filter(func.lower(Class.section) == section_filter.lower())
+    if status_filter == 'active':
+        q = q.filter(Class.is_active == True)
+    elif status_filter == 'archived':
+        q = q.filter(Class.is_active == False)
+
+    classes_list = q.order_by(Class.year.asc(), Class.section.asc()).all()
+
+    # Post-filter for class teacher status if requested
+    if ct_filter == 'assigned':
+        classes_list = [c for c in classes_list if c.current_class_teacher is not None]
+    elif ct_filter == 'unassigned':
+        classes_list = [c for c in classes_list if c.current_class_teacher is None]
+
+    # Distinct years and divisions for dropdowns
+    all_dept_classes = Class.query.filter_by(department_id=dept.id).all()
+    available_years = sorted(list({c.year for c in all_dept_classes if c.year is not None}))
+    available_sections = sorted(list({c.section for c in all_dept_classes if c.section}))
+
+    # Available eligible teachers for modal assignment
+    eligible_teachers = User.query.filter(
+        User.role == 'teacher',
+        User.is_active_account == True,
+        or_(
+            func.lower(User.department) == dept.name.lower(),
+            func.lower(User.department) == dept.code.lower()
+        )
+    ).order_by(User.name.asc()).all()
+
+    return render_template(
+        'hod/classes.html',
+        dept=dept,
+        classes=classes_list,
+        total_classes_count=len(classes_list),
+        available_years=available_years,
+        available_sections=available_sections,
+        eligible_teachers=eligible_teachers,
+        selected_year=year_filter,
+        selected_section=section_filter,
+        selected_status=status_filter,
+        selected_ct=ct_filter
+    )
+
+@hod_bp.route('/classes/create', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def create_class():
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.classes'))
+
+    dept = get_hod_department(current_user)
+    if not dept:
+        flash("Unauthorized: No department linked to your account.", "error")
+        return redirect(url_for('hod.dashboard'))
+
+    name = request.form.get('name', '').strip()
+    section = request.form.get('section', '').strip().upper()
+    year_val = request.form.get('year', type=int)
+
+    if not name:
+        flash("Class name is required.", "error")
+        return redirect(url_for('hod.classes'))
+
+    if not section:
+        flash("Division / Section is required (e.g. 'A', 'B', '1').", "error")
+        return redirect(url_for('hod.classes'))
+
+    if not year_val or year_val < 1:
+        flash("Valid Academic Year (1 to 4) is required.", "error")
+        return redirect(url_for('hod.classes'))
+
+    # Duplicate check within department
+    existing = Class.query.filter_by(
+        department_id=dept.id,
+        year=year_val,
+        section=section
+    ).first()
+
+    if existing:
+        flash(f"Duplicate Error: Division '{section}' for Year {year_val} already exists in {dept.name} ({existing.name}).", "error")
+        return redirect(url_for('hod.classes'))
+
+    try:
+        new_class = Class(
+            name=name,
+            section=section,
+            year=year_val,
+            department_id=dept.id,
+            is_active=True
+        )
+        db.session.add(new_class)
+        db.session.flush()
+
+        log_audit_event(
+            action='create_class',
+            description=f"Created new class '{new_class.full_name}' for Year {year_val} in {dept.name}."
+        )
+        db.session.commit()
+        flash(f"Class '{new_class.full_name}' created successfully.", "success")
+    except Exception as e:
+        db.session.rollback()
+        flash(f"Failed to create class: {str(e)}", "error")
+
+    return redirect(url_for('hod.classes'))
+
+@hod_bp.route('/classes/edit/<int:class_id>', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def edit_class(class_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.classes'))
+
+    cls = Class.query.get_or_404(class_id)
+    if not is_class_in_hod_scope(cls, current_user):
+        flash("Unauthorized: Class does not belong to your department.", "error")
+        return redirect(url_for('hod.classes'))
+
+    name = request.form.get('name', '').strip()
+    section = request.form.get('section', '').strip().upper()
+    year_val = request.form.get('year', type=int)
+
+    if not name or not section or not year_val:
+        flash("Name, division, and year are required.", "error")
+        return redirect(url_for('hod.classes'))
+
+    # Duplicate check excluding current
+    duplicate = Class.query.filter(
+        Class.department_id == cls.department_id,
+        Class.year == year_val,
+        Class.section == section,
+        Class.id != cls.id
+    ).first()
+
+    if duplicate:
+        flash(f"Conflict: Another class already exists with Division '{section}' for Year {year_val}.", "error")
+        return redirect(url_for('hod.classes'))
+
+    try:
+        old_name = cls.full_name
+        cls.name = name
+        cls.section = section
+        cls.year = year_val
+        log_audit_event(
+            action='edit_class',
+            description=f"Updated class details from '{old_name}' to '{cls.full_name}'."
+        )
+        db.session.commit()
+        flash(f"Class updated to '{cls.full_name}'.", "success")
+    except Exception as e:
+        db.session.rollback()
+        flash(f"Update failed: {str(e)}", "error")
+
+    return redirect(url_for('hod.classes'))
+
+@hod_bp.route('/classes/archive/<int:class_id>', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def archive_class(class_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.classes'))
+
+    cls = Class.query.get_or_404(class_id)
+    if not is_class_in_hod_scope(cls, current_user):
+        flash("Unauthorized: Class does not belong to your department.", "error")
+        return redirect(url_for('hod.classes'))
+
+    try:
+        cls.is_active = not getattr(cls, 'is_active', True)
+        action_word = "activated" if cls.is_active else "archived / deactivated"
+        log_audit_event(
+            action='toggle_class_status',
+            description=f"Class '{cls.full_name}' was {action_word}."
+        )
+        db.session.commit()
+        flash(f"Class '{cls.full_name}' is now {action_word}.", "success")
+    except Exception as e:
+        db.session.rollback()
+        flash(f"Action failed: {str(e)}", "error")
+
+    return redirect(url_for('hod.classes'))
+
+@hod_bp.route('/classes/delete/<int:class_id>', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def delete_class(class_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.classes'))
+
+    cls = Class.query.get_or_404(class_id)
+    if not is_class_in_hod_scope(cls, current_user):
+        flash("Unauthorized: Class does not belong to your department.", "error")
+        return redirect(url_for('hod.classes'))
+
+    # Safe check: prevent orphaning students or attendance records
+    student_count = Student.query.filter_by(class_id=cls.id).count()
+    if student_count > 0:
+        flash(f"Cannot delete class '{cls.full_name}': It contains {student_count} enrolled students. Use Archive/Deactivate instead to preserve historical records.", "error")
+        return redirect(url_for('hod.classes'))
+
+    # Check attendance records in class subjects
+    subj_ids = [s.id for s in cls.subjects]
+    if subj_ids:
+        att_count = AttendanceRecord.query.filter(AttendanceRecord.subject_id.in_(subj_ids)).count()
+        if att_count > 0:
+            flash(f"Cannot delete class '{cls.full_name}': It has {att_count} historical attendance records. Use Archive instead.", "error")
+            return redirect(url_for('hod.classes'))
+
+    try:
+        class_name = cls.full_name
+        db.session.delete(cls)
+        log_audit_event(
+            action='delete_class',
+            description=f"Deleted empty class '{class_name}'."
+        )
+        db.session.commit()
+        flash(f"Class '{class_name}' deleted safely.", "success")
+    except Exception as e:
+        db.session.rollback()
+        flash(f"Cannot delete class: {str(e)}", "error")
+
+    return redirect(url_for('hod.classes'))
+
+@hod_bp.route('/classes/<int:class_id>')
+@login_required
+@role_required('hod', 'admin')
+def class_detail(class_id):
+    cls = Class.query.get_or_404(class_id)
+    if not is_class_in_hod_scope(cls, current_user):
+        flash("Unauthorized: Class does not belong to your authorized department.", "error")
+        return redirect(url_for('hod.classes'))
+
+    dept = cls.department
+    page = request.args.get('page', 1, type=int)
+    search_query = request.args.get('q', '').strip()
+    status_filter = request.args.get('status', '').strip()
+
+    # Roster query
+    sq = Student.query.filter_by(class_id=cls.id)
+    if search_query:
+        term = f"%{search_query.lower()}%"
+        sq = sq.filter(
+            or_(
+                func.lower(Student.name).like(term),
+                func.lower(Student.roll_number).like(term),
+                func.lower(Student.student_id).like(term),
+                func.lower(Student.email).like(term)
+            )
+        )
+    if status_filter == 'Trained':
+        sq = sq.filter(or_(Student.training_status == 'Trained', Student.face_encoding.isnot(None)))
+    elif status_filter == 'Training':
+        sq = sq.filter(Student.training_status == 'Training')
+    elif status_filter == 'Not Trained':
+        sq = sq.filter(or_(Student.training_status == 'Not Trained', Student.training_status.is_(None)))
+
+    sq = sq.order_by(Student.roll_number.asc(), Student.name.asc())
+    students_paginated = sq.paginate(page=page, per_page=25, error_out=False)
+
+    # Class teacher
+    current_ct = cls.current_class_teacher
+    ct_assignment = cls.current_class_teacher_assignment
+
+    # Subjects for this class
+    subjects = Subject.query.filter_by(class_id=cls.id).all()
+
+    # Eligible teachers for quick assignment
+    eligible_teachers = User.query.filter(
+        User.role == 'teacher',
+        User.is_active_account == True,
+        or_(
+            func.lower(User.department) == dept.name.lower(),
+            func.lower(User.department) == dept.code.lower()
+        )
+    ).order_by(User.name.asc()).all()
+
+    # Attendance summary for this class
+    subj_ids = [s.id for s in subjects]
+    total_class_attendance = AttendanceRecord.query.filter(AttendanceRecord.subject_id.in_(subj_ids or [0])).count()
+    present_class_attendance = AttendanceRecord.query.filter(
+        AttendanceRecord.subject_id.in_(subj_ids or [0]),
+        AttendanceRecord.status == 'present'
+    ).count()
+    att_pct = round((present_class_attendance / total_class_attendance * 100), 1) if total_class_attendance else 0.0
+
+    return render_template(
+        'hod/class_detail.html',
+        cls=cls,
+        dept=dept,
+        students=students_paginated.items,
+        pagination=students_paginated,
+        total_students=students_paginated.total,
+        current_ct=current_ct,
+        ct_assignment=ct_assignment,
+        subjects=subjects,
+        eligible_teachers=eligible_teachers,
+        search_query=search_query,
+        status_filter=status_filter,
+        att_pct=att_pct,
+        total_class_attendance=total_class_attendance
+    )
+
+# ==========================================
+# 3. FACULTY DIRECTORY & PROFILE
+# ==========================================
+@hod_bp.route('/faculty')
+@login_required
+@role_required('hod', 'admin')
+def faculty():
+    dept = get_hod_department(current_user)
+    if not dept:
+        flash("No department linked to your account.", "error")
+        return redirect(url_for('hod.dashboard'))
+
+    search_query = request.args.get('q', '').strip()
+    status_filter = request.args.get('status', '').strip() # 'active', 'inactive'
+    resp_filter = request.args.get('role_type', '').strip() # 'class_teacher', 'subject_teacher', 'unassigned'
+    sort_by = request.args.get('sort', 'name_asc')
+    page = request.args.get('page', 1, type=int)
+
+    q = User.query.filter(
+        User.role == 'teacher',
+        or_(
+            func.lower(User.department) == dept.name.lower(),
+            func.lower(User.department) == dept.code.lower()
+        )
+    )
+
+    if search_query:
+        term = f"%{search_query.lower()}%"
+        q = q.filter(
+            or_(
+                func.lower(User.name).like(term),
+                func.lower(User.employee_id).like(term),
+                func.lower(User.email).like(term),
+                func.lower(User.designation).like(term)
+            )
+        )
+
+    if status_filter == 'active':
+        q = q.filter(User.is_active_account == True)
+    elif status_filter == 'inactive':
+        q = q.filter(User.is_active_account == False)
+
+    if sort_by == 'name_desc':
+        q = q.order_by(User.name.desc())
+    elif sort_by == 'id_asc':
+        q = q.order_by(User.employee_id.asc())
+    else:
+        q = q.order_by(User.name.asc())
+
+    all_faculty = q.all()
+
+    # Filter by responsibility in memory based on actual persisted assignments
+    if resp_filter:
+        filtered = []
+        for fac in all_faculty:
+            summary = fac.workload_summary
+            if resp_filter == 'class_teacher' and summary['is_class_teacher']:
+                filtered.append(fac)
+            elif resp_filter == 'subject_teacher' and summary['active_subjects_count'] > 0:
+                filtered.append(fac)
+            elif resp_filter == 'unassigned' and not summary['is_class_teacher'] and summary['active_subjects_count'] == 0:
+                filtered.append(fac)
+        all_faculty = filtered
+
+    # Manual pagination over derived collection
+    per_page = 15
+    total = len(all_faculty)
+    start = (page - 1) * per_page
+    end = start + per_page
+    paginated_faculty = all_faculty[start:end]
+
+    class FakePagination:
+        def __init__(self, items, page, per_page, total):
+            self.items = items
+            self.page = page
+            self.per_page = per_page
+            self.total = total
+            self.pages = (total + per_page - 1) // per_page if per_page else 1
+            self.has_prev = page > 1
+            self.has_next = page < self.pages
+            self.prev_num = page - 1
+            self.next_num = page + 1
+
+    pagination = FakePagination(paginated_faculty, page, per_page, total)
+
+    return render_template(
+        'hod/faculty.html',
+        dept=dept,
+        faculty_list=paginated_faculty,
+        pagination=pagination,
+        search_query=search_query,
+        status_filter=status_filter,
+        resp_filter=resp_filter,
+        sort_by=sort_by,
+        total_count=total
+    )
+
+@hod_bp.route('/faculty/<int:faculty_id>')
+@login_required
+@role_required('hod', 'admin')
+def faculty_profile(faculty_id):
+    fac = User.query.get_or_404(faculty_id)
+    if not is_faculty_in_hod_scope(fac, current_user):
+        flash("Unauthorized: This faculty profile does not belong to your department.", "error")
+        return redirect(url_for('hod.faculty'))
+
+    summary = fac.workload_summary
+
+    # Active class teacher assignments
+    cta_list = ClassTeacherAssignment.query.filter_by(teacher_id=fac.id, is_active=True).all()
+
+    # Active subject assignments
+    sta_list = SubjectTeacherAssignment.query.filter_by(teacher_id=fac.id, is_active=True).all()
+
+    # Legacy subjects
+    legacy_subjs = Subject.query.filter_by(teacher_id=fac.id).all()
+
+    # Recent attendance sessions taken by this faculty
+    recent_sessions = AttendanceRecord.query.filter_by(marked_by=fac.id).order_by(AttendanceRecord.date.desc(), AttendanceRecord.id.desc()).limit(15).all()
+
+    return render_template(
+        'hod/faculty_profile.html',
+        faculty=fac,
+        summary=summary,
+        cta_list=cta_list,
+        sta_list=sta_list,
+        legacy_subjs=legacy_subjs,
+        recent_sessions=recent_sessions
+    )
+
+# ==========================================
+# 4. ASSIGNMENT MANAGEMENT WORKSPACE
+# ==========================================
+@hod_bp.route('/assignments')
+@login_required
+@role_required('hod', 'admin')
+def assignments():
+    dept = get_hod_department(current_user)
+    if not dept:
+        flash("No department assigned to your account.", "error")
+        return redirect(url_for('hod.dashboard'))
+
+    active_tab = request.args.get('tab', 'class-teacher')
+    selected_year = request.args.get('year', type=int)
+
+    # Department classes
+    classes_query = Class.query.filter_by(department_id=dept.id, is_active=True)
+    if selected_year:
+        classes_query = classes_query.filter_by(year=selected_year)
+    classes = classes_query.order_by(Class.year.asc(), Class.section.asc()).all()
+    class_ids = [c.id for c in classes]
+
+    # Eligible active teachers
+    eligible_faculty = User.query.filter(
+        User.role == 'teacher',
+        User.is_active_account == True,
+        or_(
+            func.lower(User.department) == dept.name.lower(),
+            func.lower(User.department) == dept.code.lower()
+        )
+    ).order_by(User.name.asc()).all()
+
+    # Active class teacher assignments
+    class_assignments = ClassTeacherAssignment.query.filter(
+        ClassTeacherAssignment.class_id.in_(class_ids or [0]),
+        ClassTeacherAssignment.is_active == True
+    ).all()
+
+    # Active subject teacher assignments
+    subjects = Subject.query.filter(Subject.class_id.in_(class_ids or [0])).all()
+    subj_ids = [s.id for s in subjects]
+    subject_assignments = SubjectTeacherAssignment.query.filter(
+        SubjectTeacherAssignment.subject_id.in_(subj_ids or [0]),
+        SubjectTeacherAssignment.is_active == True
+    ).all()
+
+    # Distinct years for filter
+    all_classes = Class.query.filter_by(department_id=dept.id).all()
+    years = sorted(list({c.year for c in all_classes if c.year is not None}))
+
+    return render_template(
+        'hod/assignments.html',
+        dept=dept,
+        active_tab=active_tab,
+        selected_year=selected_year,
+        years=years,
+        classes=classes,
+        eligible_faculty=eligible_faculty,
+        class_assignments=class_assignments,
+        subject_assignments=subject_assignments,
+        subjects=subjects
+    )
+
+@hod_bp.route('/assign-class-teacher', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def assign_class_teacher():
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.assignments', tab='class-teacher'))
+
+    class_id = request.form.get('class_id', type=int)
+    teacher_id = request.form.get('teacher_id', type=int)
+    academic_year = request.form.get('academic_year', '').strip()
+
+    if not class_id or not teacher_id:
+        flash("Both class and faculty member must be selected.", "error")
+        return redirect(url_for('hod.assignments', tab='class-teacher'))
+
+    success, msg = assign_class_teacher_transaction(
+        class_id=class_id,
+        teacher_id=teacher_id,
+        user=current_user,
+        academic_year=academic_year
+    )
+
+    if success:
+        flash(msg, 'success')
+    else:
+        flash(msg, 'error')
+
+    return redirect(url_for('hod.assignments', tab='class-teacher'))
+
+@hod_bp.route('/deactivate-class-teacher/<int:assignment_id>', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def deactivate_class_teacher(assignment_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.assignments', tab='class-teacher'))
+
+    success, msg = deactivate_class_teacher_transaction(assignment_id, current_user)
+    if success:
+        flash(msg, 'success')
+    else:
+        flash(msg, 'error')
+
+    return redirect(url_for('hod.assignments', tab='class-teacher'))
+
+@hod_bp.route('/assign-subject-teacher', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def assign_subject_teacher():
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.assignments', tab='subject-teacher'))
+
+    subject_id = request.form.get('subject_id', type=int)
+    teacher_id = request.form.get('teacher_id', type=int)
+    academic_year = request.form.get('academic_year', '').strip()
+
+    if not subject_id or not teacher_id:
+        flash("Both subject and faculty member must be selected.", "error")
+        return redirect(url_for('hod.assignments', tab='subject-teacher'))
+
+    success, msg = assign_subject_teacher_transaction(
+        subject_id=subject_id,
+        teacher_id=teacher_id,
+        user=current_user,
+        academic_year=academic_year
+    )
+
+    if success:
+        flash(msg, 'success')
+    else:
+        flash(msg, 'error')
+
+    return redirect(url_for('hod.assignments', tab='subject-teacher'))
+
+@hod_bp.route('/deactivate-subject-teacher/<int:assignment_id>', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def deactivate_subject_teacher(assignment_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.assignments', tab='subject-teacher'))
+
+    success, msg = deactivate_subject_teacher_transaction(assignment_id, current_user)
+    if success:
+        flash(msg, 'success')
+    else:
+        flash(msg, 'error')
+
+    return redirect(url_for('hod.assignments', tab='subject-teacher'))
+
+# ==========================================
+# 5. SUBJECT MANAGEMENT
+# ==========================================
+@hod_bp.route('/subjects')
+@login_required
+@role_required('hod', 'admin')
+def subjects():
+    dept = get_hod_department(current_user)
+    if not dept:
+        flash("No department assigned to your account.", "error")
+        return redirect(url_for('hod.dashboard'))
+
+    selected_class_id = request.args.get('class_id', type=int)
+    classes = Class.query.filter_by(department_id=dept.id, is_active=True).order_by(Class.year.asc(), Class.section.asc()).all()
+    class_ids = [c.id for c in classes]
+
+    q = Subject.query.filter(Subject.class_id.in_(class_ids or [0]))
+    if selected_class_id:
+        q = q.filter(Subject.class_id == selected_class_id)
+
+    subjects_list = q.order_by(Subject.name.asc()).all()
+
+    # Eligible teachers for quick assignment
+    eligible_teachers = User.query.filter(
+        User.role == 'teacher',
+        User.is_active_account == True,
+        or_(
+            func.lower(User.department) == dept.name.lower(),
+            func.lower(User.department) == dept.code.lower()
+        )
+    ).order_by(User.name.asc()).all()
+
+    return render_template(
+        'hod/subjects.html',
+        dept=dept,
+        subjects=subjects_list,
+        classes=classes,
+        selected_class_id=selected_class_id,
+        eligible_teachers=eligible_teachers
+    )
+
+@hod_bp.route('/subjects/create', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def create_subject():
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.subjects'))
+
+    name = request.form.get('name', '').strip()
+    code = request.form.get('code', '').strip().upper()
+    class_id = request.form.get('class_id', type=int)
+    teacher_id = request.form.get('teacher_id', type=int)
+    credits_val = request.form.get('credits', 4, type=int)
+
+    if not name or not class_id:
+        flash("Subject name and target class/division are required.", "error")
+        return redirect(url_for('hod.subjects'))
+
+    cls = Class.query.get(class_id)
+    if not cls or not is_class_in_hod_scope(cls, current_user):
+        flash("Unauthorized: Selected class does not belong to your department.", "error")
+        return redirect(url_for('hod.subjects'))
+
+    try:
+        new_subj = Subject(
+            name=name,
+            code=code,
+            class_id=cls.id,
+            credits=credits_val,
+            teacher_id=teacher_id if teacher_id else None
+        )
+        db.session.add(new_subj)
+        db.session.flush()
+
+        # If a teacher was specified, create SubjectTeacherAssignment
+        if teacher_id:
+            teacher = User.query.get(teacher_id)
+            if teacher and is_faculty_in_hod_scope(teacher, current_user):
+                sta = SubjectTeacherAssignment(
+                    subject_id=new_subj.id,
+                    teacher_id=teacher.id,
+                    class_id=cls.id,
+                    academic_year=str(cls.year) if cls.year else '1',
+                    is_active=True,
+                    assigned_at=datetime.utcnow(),
+                    assigned_by_id=current_user.id
+                )
+                db.session.add(sta)
+
+        log_audit_event(
+            action='create_subject',
+            description=f"Created subject '{name}' ({code or 'N/A'}) for class '{cls.full_name}'."
+        )
+        db.session.commit()
+        flash(f"Subject '{name}' created successfully for {cls.full_name}.", "success")
+    except Exception as e:
+        db.session.rollback()
+        flash(f"Failed to create subject: {str(e)}", "error")
+
+    return redirect(url_for('hod.subjects'))
+
+# ==========================================
+# 6. STUDENTS DIRECTORY & GLOBAL SEARCH
+# ==========================================
+@hod_bp.route('/students')
+@login_required
+@role_required('hod', 'admin')
+def students():
+    dept = get_hod_department(current_user)
+    if not dept:
+        flash("No department assigned to your account.", "error")
+        return redirect(url_for('hod.dashboard'))
+
+    page = request.args.get('page', 1, type=int)
+    search_query = request.args.get('q', '').strip()
+    year_filter = request.args.get('year', type=int)
+    class_id_filter = request.args.get('class_id', type=int)
+    training_status = request.args.get('status', '').strip()
+
+    pagination, total_count = search_students_scoped(
+        dept_id=dept.id,
+        query_str=search_query,
+        academic_year=year_filter,
+        class_id=class_id_filter,
+        training_status=training_status,
+        page=page,
+        per_page=20
+    )
+
+    # Filter dropdown options
+    classes = Class.query.filter_by(department_id=dept.id).order_by(Class.year.asc(), Class.section.asc()).all()
+    available_years = sorted(list({c.year for c in classes if c.year is not None}))
+
+    return render_template(
+        'hod/students.html',
+        dept=dept,
+        students=pagination.items if pagination else [],
+        pagination=pagination,
+        total_count=total_count,
+        classes=classes,
+        available_years=available_years,
+        search_query=search_query,
+        selected_year=year_filter,
+        selected_class_id=class_id_filter,
+        selected_status=training_status
+    )
+
+@hod_bp.route('/students/search')
+@login_required
+@role_required('hod', 'admin')
+def student_search():
+    """Explicit endpoint for global student search within HOD's department scope."""
+    return redirect(url_for('hod.students', **request.args))
+
+# ==========================================
+# 7. STUDENT VERIFICATION WORKFLOW
+# ==========================================
+@hod_bp.route('/student-verification')
+@login_required
+@role_required('hod', 'admin')
+def student_verification():
+    dept = get_hod_department(current_user)
+    if not dept:
+        flash("No department assigned to your account.", "error")
+        return redirect(url_for('hod.dashboard'))
+
+    status_filter = request.args.get('status', 'pending')
+    classes = Class.query.filter_by(department_id=dept.id).all()
+    class_ids = [c.id for c in classes]
+
+    q = PendingStudent.query.filter(
+        or_(
+            PendingStudent.class_id.in_(class_ids or [0]),
+            func.lower(PendingStudent.branch) == dept.code.lower(),
+            func.lower(PendingStudent.branch) == dept.name.lower()
+        )
+    )
+
+    if status_filter:
+        q = q.filter(PendingStudent.status == status_filter)
+
+    pending_list = q.order_by(PendingStudent.created_at.desc()).all()
+
+    return render_template(
+        'hod/student_verification.html',
+        dept=dept,
+        pending_students=pending_list,
+        classes=classes,
+        status_filter=status_filter,
+        total_count=len(pending_list)
+    )
+
+@hod_bp.route('/student-verification/verify/<int:pending_id>', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def verify_student(pending_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.student_verification'))
+
+    pending = PendingStudent.query.get_or_404(pending_id)
+    if pending.status != 'pending':
+        flash('This student application has already been processed.', 'warning')
+        return redirect(url_for('hod.student_verification'))
+
+    dept = get_hod_department(current_user)
+    target_class_id = request.form.get('class_id', type=int) or pending.class_id
+
+    # Validate class scope
+    target_class = Class.query.get(target_class_id) if target_class_id else None
+    if not target_class or not is_class_in_hod_scope(target_class, current_user):
+        flash("Invalid or unauthorized class selection for student verification.", "error")
+        return redirect(url_for('hod.student_verification'))
+
+    # Duplicate pre-checks
+    email_clean = (pending.email or '').strip().lower()
+    phone_raw = (pending.phone or '').strip()
+    phone_clean = phone_raw if phone_raw else None
+
+    if email_clean and Student.query.filter_by(email=email_clean).first():
+        flash(f'Cannot verify student "{pending.name}": Email "{email_clean}" is already assigned to an existing active student.', 'error')
+        return redirect(url_for('hod.student_verification'))
+
+    if phone_clean and Student.query.filter_by(phone=phone_clean).first():
+        flash(f'Cannot verify student "{pending.name}": Phone number "{phone_clean}" is already assigned to an existing active student.', 'error')
+        return redirect(url_for('hod.student_verification'))
+
+    # Generate Registration & Roll Number
+    reg_number, roll_number = generate_registration_and_roll_number(pending.branch, target_class.id)
+
+    if User.query.filter_by(username=reg_number).first():
+        flash(f'Cannot verify student "{pending.name}": Generated Reg No "{reg_number}" conflicts with an existing account.', 'error')
+        return redirect(url_for('hod.student_verification'))
+
+    try:
+        # Create active Student record
+        student = Student(
+            student_id=reg_number,
+            registration_number=reg_number,
+            roll_number=roll_number,
+            name=pending.name,
+            branch=pending.branch,
+            class_id=target_class.id,
+            email=email_clean,
+            phone=phone_clean,
+            address=pending.address
+        )
+        db.session.add(student)
+        db.session.flush()
+
+        # Create user account for student login
+        student_user = User(
+            username=reg_number,
+            name=pending.name,
+            email=email_clean,
+            role='student',
+            student_id=student.id,
+            is_active_account=True
+        )
+        student_user.set_password('password123')
+        db.session.add(student_user)
+
+        # Update pending record
+        pending.status = 'verified'
+        pending.verified_at = datetime.utcnow()
+        pending.verified_by_id = current_user.id
+        pending.generated_reg_number = reg_number
+        pending.generated_roll_number = roll_number
+
+        log_audit_event(
+            action='verify_student',
+            description=f"HOD verified student '{pending.name}' into class '{target_class.full_name}' with Reg No {reg_number}."
+        )
+        db.session.commit()
+        flash(f"✅ Verified student {pending.name}! Reg No: {reg_number} | Roll No: {roll_number} | Class: {target_class.full_name}", "success")
+    except Exception as e:
+        db.session.rollback()
+        flash(f"Verification failed: {str(e)}", "error")
+
+    return redirect(url_for('hod.student_verification'))
+
+@hod_bp.route('/student-verification/reject/<int:pending_id>', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def reject_student(pending_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.student_verification'))
+
+    pending = PendingStudent.query.get_or_404(pending_id)
+    reason = request.form.get('reason', 'Application details did not meet requirements').strip()
+
+    try:
+        pending.status = 'rejected'
+        pending.rejection_reason = reason
+        pending.verified_at = datetime.utcnow()
+        pending.verified_by_id = current_user.id
+
+        log_audit_event(
+            action='reject_student',
+            description=f"HOD rejected student '{pending.name}'. Reason: {reason}"
+        )
+        db.session.commit()
+        flash(f"Application for '{pending.name}' rejected.", "info")
+    except Exception as e:
+        db.session.rollback()
+        flash(f"Action failed: {str(e)}", "error")
+
+    return redirect(url_for('hod.student_verification'))
+
+# ==========================================
+# 8. CLASS & TEACHER ACCESS APPROVALS
+# ==========================================
+@hod_bp.route('/approvals')
+@login_required
+@role_required('hod', 'admin')
+def approvals():
+    dept = get_hod_department(current_user)
+    if not dept:
+        flash("No department assigned to your account.", "error")
+        return redirect(url_for('hod.dashboard'))
+
+    classes = Class.query.filter_by(department_id=dept.id).all()
+    class_ids = [c.id for c in classes]
+
+    status_filter = request.args.get('status', 'pending')
+
+    q = ApprovalRequest.query.filter(ApprovalRequest.class_id.in_(class_ids or [0]))
+    if status_filter:
+        q = q.filter(ApprovalRequest.status == status_filter)
+
+    requests_list = q.order_by(ApprovalRequest.created_at.desc()).all()
+
+    return render_template(
+        'hod/approvals.html',
+        dept=dept,
+        requests=requests_list,
+        status_filter=status_filter,
+        total_count=len(requests_list)
+    )
+
+@hod_bp.route('/approve-teacher/<int:req_id>', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def approve_teacher(req_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.approvals'))
+
+    req = ApprovalRequest.query.get_or_404(req_id)
+    if not is_class_in_hod_scope(req.class_ref, current_user):
+        flash("Unauthorized: This approval request belongs to another department.", "error")
+        return redirect(url_for('hod.approvals'))
+
+    try:
+        req.status = 'approved'
+        req.reviewed_by = current_user.id
+        req.reviewed_at = datetime.utcnow()
+
+        # Synchronize legacy subject.teacher_id
+        if req.subject:
+            req.subject.teacher_id = req.teacher_id
+
+        # Also create SubjectTeacherAssignment record
+        if req.subject and req.class_ref:
+            existing = SubjectTeacherAssignment.query.filter_by(
+                subject_id=req.subject_id,
+                teacher_id=req.teacher_id,
+                class_id=req.class_id,
+                is_active=True
+            ).first()
+            if not existing:
+                sta = SubjectTeacherAssignment(
+                    subject_id=req.subject_id,
+                    teacher_id=req.teacher_id,
+                    class_id=req.class_id,
+                    academic_year=str(req.class_ref.year) if req.class_ref.year else '1',
+                    is_active=True,
+                    assigned_at=datetime.utcnow(),
+                    assigned_by_id=current_user.id
+                )
+                db.session.add(sta)
+
+        log_audit_event(
+            action='approve_teacher_request',
+            description=f"Approved access request for {req.teacher.name} on {req.subject.name} ({req.class_ref.full_name})."
+        )
+        db.session.commit()
+        flash(f"Approved access request for {req.teacher.name}.", "success")
+    except Exception as e:
+        db.session.rollback()
+        flash(f"Approval failed: {str(e)}", "error")
+
+    return redirect(url_for('hod.approvals'))
+
+@hod_bp.route('/reject-teacher/<int:req_id>', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def reject_teacher(req_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.approvals'))
+
+    req = ApprovalRequest.query.get_or_404(req_id)
+    if not is_class_in_hod_scope(req.class_ref, current_user):
+        flash("Unauthorized: This request belongs to another department.", "error")
+        return redirect(url_for('hod.approvals'))
+
+    try:
+        req.status = 'rejected'
+        req.reviewed_by = current_user.id
+        req.reviewed_at = datetime.utcnow()
+
+        log_audit_event(
+            action='reject_teacher_request',
+            description=f"Rejected access request for {req.teacher.name} on {req.subject.name}."
+        )
+        db.session.commit()
+        flash(f"Request for {req.teacher.name} rejected.", "info")
+    except Exception as e:
+        db.session.rollback()
+        flash(f"Action failed: {str(e)}", "error")
+
+    return redirect(url_for('hod.approvals'))
+
+# ==========================================
+# 9. AI TRAINING STATUS (READ-ONLY)
+# ==========================================
+@hod_bp.route('/training-status')
+@login_required
+@role_required('hod', 'admin')
+def training_status():
+    dept = get_hod_department(current_user)
+    if not dept:
+        flash("No department assigned to your account.", "error")
+        return redirect(url_for('hod.dashboard'))
+
+    class_id_filter = request.args.get('class_id', type=int)
+    status_filter = request.args.get('status', '').strip()
+    page = request.args.get('page', 1, type=int)
+
+    classes = Class.query.filter_by(department_id=dept.id).order_by(Class.year.asc(), Class.section.asc()).all()
+    class_ids = [c.id for c in classes]
+
+    q = Student.query.filter(Student.class_id.in_(class_ids or [0]))
+    if class_id_filter:
+        q = q.filter(Student.class_id == class_id_filter)
+
+    all_dept_students = q.all()
+
+    # Calculate status counts for the selected scope
+    trained_count = sum(1 for s in all_dept_students if s.status_label == 'Trained')
+    training_count = sum(1 for s in all_dept_students if s.status_label == 'Training')
+    not_trained_count = sum(1 for s in all_dept_students if s.status_label == 'Not Trained')
+    total_students = len(all_dept_students)
+    pct = round((trained_count / total_students * 100), 1) if total_students else 0.0
+
+    # Filter by status if requested
+    filtered_students = all_dept_students
+    if status_filter:
+        filtered_students = [s for s in all_dept_students if s.status_label == status_filter]
+
+    # Paginate
+    per_page = 20
+    start = (page - 1) * per_page
+    end = start + per_page
+    paginated_items = filtered_students[start:end]
+
+    class FakePagination:
+        def __init__(self, items, page, per_page, total):
+            self.items = items
+            self.page = page
+            self.per_page = per_page
+            self.total = total
+            self.pages = (total + per_page - 1) // per_page if per_page else 1
+            self.has_prev = page > 1
+            self.has_next = page < self.pages
+            self.prev_num = page - 1
+            self.next_num = page + 1
+
+    pagination = FakePagination(paginated_items, page, per_page, len(filtered_students))
+
+    return render_template(
+        'hod/training_status.html',
+        dept=dept,
+        classes=classes,
+        students=paginated_items,
+        pagination=pagination,
+        selected_class_id=class_id_filter,
+        selected_status=status_filter,
+        trained_count=trained_count,
+        training_count=training_count,
+        not_trained_count=not_trained_count,
+        total_students=total_students,
+        training_pct=pct
+    )
+
+# ==========================================
+# 10. AUDIT HISTORY
+# ==========================================
+@hod_bp.route('/audit-history')
+@login_required
+@role_required('hod', 'admin')
+def audit_history():
+    dept = get_hod_department(current_user)
+    if not dept:
+        flash("No department assigned to your account.", "error")
+        return redirect(url_for('hod.dashboard'))
+
+    page = request.args.get('page', 1, type=int)
+
+    # Department teachers IDs
+    teachers = User.query.filter(
+        User.role == 'teacher',
+        or_(
+            func.lower(User.department) == dept.name.lower(),
+            func.lower(User.department) == dept.code.lower()
+        )
+    ).all()
+    dept_user_ids = [t.id for t in teachers] + [current_user.id]
+
+    logs = AuditLog.query.filter(
+        or_(
+            AuditLog.user_id.in_(dept_user_ids),
+            AuditLog.description.ilike(f"%{dept.name}%"),
+            AuditLog.description.ilike(f"%{dept.code}%")
+        )
+    ).order_by(AuditLog.timestamp.desc()).paginate(page=page, per_page=25, error_out=False)
+
+    return render_template(
+        'hod/audit_history.html',
+        dept=dept,
+        logs=logs
+    )
+
+# ==========================================
+# 11. DYNAMIC JSON APIs (SCOPED)
+# ==========================================
+@hod_bp.route('/api/divisions')
+@login_required
+@role_required('hod', 'admin')
+def api_divisions():
+    dept = get_hod_department(current_user)
+    if not dept:
+        return jsonify({'divisions': []})
+
+    year_val = request.args.get('year', type=int)
+    q = Class.query.filter_by(department_id=dept.id, is_active=True)
+    if year_val:
+        q = q.filter_by(year=year_val)
+
+    classes = q.order_by(Class.section.asc()).all()
+    data = [{
+        'id': c.id,
+        'name': c.name,
+        'section': c.section,
+        'full_name': c.full_name,
+        'year': c.year
+    } for c in classes]
+    return jsonify({'divisions': data})
+
+@hod_bp.route('/api/subjects/<int:class_id>')
+@login_required
+@role_required('hod', 'admin')
+def api_subjects(class_id):
+    cls = Class.query.get(class_id)
+    if not cls or not is_class_in_hod_scope(cls, current_user):
+        return jsonify({'error': 'Unauthorized or not found'}), 403
+
+    subjects = Subject.query.filter_by(class_id=cls.id).all()
+    data = [{
+        'id': s.id,
+        'name': s.name,
+        'code': s.code or '',
+        'credits': s.credits,
+        'active_teachers': [t.name for t in s.active_teachers]
+    } for s in subjects]
+    return jsonify({'subjects': data})
+
+@hod_bp.route('/api/faculty')
+@login_required
+@role_required('hod', 'admin')
+def api_faculty():
+    dept = get_hod_department(current_user)
+    if not dept:
+        return jsonify({'faculty': []})
+
+    teachers = User.query.filter(
+        User.role == 'teacher',
+        User.is_active_account == True,
+        or_(
+            func.lower(User.department) == dept.name.lower(),
+            func.lower(User.department) == dept.code.lower()
+        )
+    ).order_by(User.name.asc()).all()
+
+    data = [{
+        'id': t.id,
+        'name': t.name,
+        'employee_id': t.employee_id or 'N/A',
+        'designation': t.display_designation,
+        'email': t.email or ''
+    } for t in teachers]
+    return jsonify({'faculty': data})
+
+@hod_bp.route('/api/class-teacher/<int:class_id>')
+@login_required
+@role_required('hod', 'admin')
+def api_class_teacher(class_id):
+    cls = Class.query.get(class_id)
+    if not cls or not is_class_in_hod_scope(cls, current_user):
+        return jsonify({'error': 'Unauthorized or not found'}), 403
+
+    ct = cls.current_class_teacher
+    assignment = cls.current_class_teacher_assignment
+
+    if not ct:
+        return jsonify({'assigned': False, 'teacher': None})
+
+    return jsonify({
+        'assigned': True,
+        'assignment_id': assignment.id if assignment else None,
+        'teacher': {
+            'id': ct.id,
+            'name': ct.name,
+            'employee_id': ct.employee_id or 'N/A',
+            'designation': ct.display_designation
+        },
+        'assigned_at': assignment.assigned_at.strftime('%Y-%m-%d %H:%M') if assignment else None
+    })
+
+@hod_bp.route('/api/stats')
+@login_required
+@role_required('hod', 'admin')
+def api_stats():
+    dept = get_hod_department(current_user)
+    if not dept:
+        return jsonify({'error': 'No authorized department'}), 403
+    stats = get_department_stats(dept, current_user)
+    return jsonify(stats)

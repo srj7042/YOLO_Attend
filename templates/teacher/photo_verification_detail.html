@@ -1,0 +1,296 @@
+{% extends "base.html" %}
+{% block title %}Review Student Photos — SmartAttend{% endblock %}
+{% block page_title %}Verify Student Photos{% endblock %}
+
+{% block content %}
+<div class="fu fu1" style="max-width:1200px; margin:0 auto;">
+
+  <!-- Header -->
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:24px; flex-wrap:wrap; gap:16px;">
+    <div>
+      <div style="display:flex; align-items:center; gap:10px; margin-bottom:4px;">
+        <a href="{{ url_for('teacher.photo_verifications') }}" class="btn bs btn-sm">
+          <i class="fas fa-arrow-left"></i> Back to Review Queue
+        </a>
+        <span style="font-size:13px; color:var(--t2);">Request #{{ req.id }} &bull; Version {{ req.version }}</span>
+      </div>
+      <h1 style="font-family:var(--font-heading); font-size:24px; font-weight:800; color:var(--t0); margin-top:6px;">
+        Face Photo Inspection: {{ student.name }}
+      </h1>
+    </div>
+
+    <!-- Status Badge -->
+    <div>
+      {% if req.status == 'TEACHER_APPROVED' %}
+        <span class="badge bag" style="padding:6px 14px; font-size:13px;"><i class="fas fa-check-circle"></i> Approved</span>
+      {% elif req.status == 'PENDING_TEACHER' %}
+        <span class="badge" style="background:#EBF5FB; color:#2E86C1; border:1px solid #AED6F1; padding:6px 14px; font-size:13px;"><i class="fas fa-clock"></i> Pending Review</span>
+      {% elif req.status == 'RESUBMISSION_REQUIRED' %}
+        <span class="badge bar" style="padding:6px 14px; font-size:13px;"><i class="fas fa-rotate-left"></i> Resubmission Requested</span>
+      {% elif req.status == 'REJECTED' %}
+        <span class="badge bar" style="padding:6px 14px; font-size:13px;"><i class="fas fa-ban"></i> Rejected</span>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Student Profile Detail Banner -->
+  <div class="card fu fu1" style="margin-bottom:24px; background:linear-gradient(135deg, var(--bg1), var(--bg2));">
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:16px; font-size:13px;">
+      <div>
+        <div style="font-size:11px; font-weight:700; color:var(--t2); text-transform:uppercase;">Student Name</div>
+        <div style="font-size:15px; font-weight:800; color:var(--t0); margin-top:2px;">{{ student.name }}</div>
+      </div>
+      <div>
+        <div style="font-size:11px; font-weight:700; color:var(--t2); text-transform:uppercase;">Roll Number</div>
+        <div style="font-size:15px; font-weight:800; color:var(--brand); margin-top:2px;">{{ student.roll_number or 'Unassigned' }}</div>
+      </div>
+      <div>
+        <div style="font-size:11px; font-weight:700; color:var(--t2); text-transform:uppercase;">Registration Number</div>
+        <div style="font-size:13.5px; font-weight:600; font-family:var(--font-mono); color:var(--t1); margin-top:2px;">
+          {{ student.student_id or student.registration_number }}
+        </div>
+      </div>
+      <div>
+        <div style="font-size:11px; font-weight:700; color:var(--t2); text-transform:uppercase;">Class &amp; Division</div>
+        <div style="font-size:13.5px; font-weight:700; color:var(--t0); margin-top:2px;">{{ cls.full_name if cls else 'Unassigned' }}</div>
+      </div>
+      <div>
+        <div style="font-size:11px; font-weight:700; color:var(--t2); text-transform:uppercase;">Department / Branch</div>
+        <div style="font-size:13.5px; font-weight:600; color:var(--t1); margin-top:2px;">{{ dept.name if dept else (student.branch or 'General') }}</div>
+      </div>
+      <div>
+        <div style="font-size:11px; font-weight:700; color:var(--t2); text-transform:uppercase;">Submission Timestamp</div>
+        <div style="font-size:13px; color:var(--t1); margin-top:2px;">
+          {{ req.submitted_at.strftime('%d %b %Y, %H:%M') if req.submitted_at else 'Not submitted' }}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="g2 fu fu2" style="grid-template-columns: 1.4fr 1fr; align-items:start; margin-bottom:24px;">
+
+    <!-- Left Column: Photos Inspection Grid -->
+    <div class="card">
+      <div class="c-hd">
+        <div>
+          <div class="c-title" style="font-size:16px;">
+            Uploaded Photos Inspection ({{ images|length }})
+          </div>
+          <div class="c-sub">Click any photo to view full-resolution image. For resubmission, check the affected photos below.</div>
+        </div>
+      </div>
+
+      <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:16px; margin-top:10px;">
+        {% for img in images %}
+        <div class="card" style="padding:10px; border-radius:12px; background:var(--bg0); position:relative; overflow:hidden; border:{{ '2px solid var(--red)' if img.is_flagged_for_resubmission else '1px solid var(--b0)' }};">
+          
+          <!-- Image Box with Click to Full View -->
+          <div style="width:100%; height:210px; border-radius:8px; overflow:hidden; background:#000; cursor:pointer;" onclick="openImageModal('{{ url_for('teacher.serve_teacher_verification_photo', image_id=img.id) }}')">
+            <img src="{{ url_for('teacher.serve_teacher_verification_thumb', image_id=img.id) }}" alt="Photo preview" style="width:100%; height:100%; object-fit:cover; transition:transform 0.2s;" onmouseover="this.style.transform='scale(1.05)'" onmouseout="this.style.transform='scale(1)'">
+          </div>
+
+          <div style="margin-top:10px; display:flex; justify-content:space-between; align-items:center;">
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:12px; font-weight:600; color:var(--t0); margin:0;">
+              <input type="checkbox" name="flag_photo" value="{{ img.id }}" onchange="syncFlaggedPhotos()" class="photo-checkbox" style="width:16px; height:16px; accent-color:var(--red);">
+              <span>Flag Photo #{{ loop.index }}</span>
+            </label>
+            <span style="font-size:10.5px; color:var(--t2); font-family:var(--font-mono);">
+              {{ img.uploaded_at.strftime('%d %b, %H:%M') if img.uploaded_at else '' }}
+            </span>
+          </div>
+
+          {% if img.flag_reason %}
+          <div style="margin-top:6px; font-size:11px; color:var(--red); font-weight:600; background:rgba(232,82,26,0.06); padding:4px 8px; border-radius:4px;">
+            Flagged: {{ img.flag_reason }}
+          </div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <!-- Right Column: Verification Review Decision Form -->
+    <div class="card" style="position:sticky; top:86px;">
+      <div class="c-hd">
+        <div>
+          <div class="c-title" style="font-size:16px;">Review Decision</div>
+          <div class="c-sub">Evaluate photos against institutional biometric quality standards.</div>
+        </div>
+      </div>
+
+      <form action="{{ url_for('teacher.photo_verification_action', request_id=req.id) }}" method="POST" id="reviewActionForm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" id="actionInput" value="">
+        <div id="flaggedInputsContainer"></div>
+
+        <!-- Feedback Quick-Fill Chips -->
+        <div style="margin-bottom:14px;">
+          <div style="font-size:11.5px; font-weight:700; color:var(--t1); text-transform:uppercase; margin-bottom:8px;">
+            Quick Feedback Suggestions:
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:6px;">
+            <button type="button" class="btn bs btn-sm" onclick="appendFeedback('Face is too far away. Please move closer.')" style="font-size:11px; padding:4px 8px;">
+              Face too far away
+            </button>
+            <button type="button" class="btn bs btn-sm" onclick="appendFeedback('Image is blurry. Please hold camera steady.')" style="font-size:11px; padding:4px 8px;">
+              Image is blurry
+            </button>
+            <button type="button" class="btn bs btn-sm" onclick="appendFeedback('Face is partially covered. Remove masks or hair covering face.')" style="font-size:11px; padding:4px 8px;">
+              Face covered
+            </button>
+            <button type="button" class="btn bs btn-sm" onclick="appendFeedback('Please upload a clear front-facing photo under good room lighting.')" style="font-size:11px; padding:4px 8px;">
+              Needs front-facing / lighting
+            </button>
+            <button type="button" class="btn bs btn-sm" onclick="appendFeedback('Multiple people detected in photo. Must be student only.')" style="font-size:11px; padding:4px 8px;">
+              Multiple people
+            </button>
+          </div>
+        </div>
+
+        <!-- Comments Textarea -->
+        <div class="fg" style="margin-bottom:18px;">
+          <label class="fl" for="commentsText">Review Comments / Instructions:</label>
+          <textarea name="comments" id="commentsText" rows="4" class="fc" placeholder="Enter specific feedback or reasons for resubmission / rejection (required for resubmission/rejection)..."></textarea>
+          <div style="font-size:11px; color:var(--t2); margin-top:4px;">
+            Required (minimum 5 characters) when requesting resubmission or rejecting.
+          </div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div style="display:flex; flex-direction:column; gap:10px;">
+          <button type="button" class="btn bg" style="justify-content:center; padding:12px;" onclick="confirmAction('APPROVE')">
+            <i class="fas fa-check-circle"></i> Approve Photos
+          </button>
+          <button type="button" class="btn" style="background:#FFF3CD; color:#856404; border:1px solid #FFEEBA; justify-content:center; padding:12px; font-weight:700;" onclick="confirmAction('REQUEST_RESUBMISSION')">
+            <i class="fas fa-rotate-left"></i> Request Resubmission
+          </button>
+          <button type="button" class="btn bd" style="justify-content:center; padding:12px;" onclick="confirmAction('REJECT')">
+            <i class="fas fa-times-circle"></i> Reject Photos
+          </button>
+        </div>
+      </form>
+
+      <!-- Review Guidelines note -->
+      <div style="margin-top:18px; padding-top:14px; border-top:1px solid var(--b0); font-size:12px; color:var(--t2); line-height:1.4;">
+        <i class="fas fa-shield" style="color:var(--brand); margin-right:4px;"></i>
+        Approving verifies the student's facial identity and authorizes these photos for the HOD approval gate and AI FaceNet training pipeline.
+      </div>
+    </div>
+  </div>
+
+  <!-- Review History / Audit Trail -->
+  {% if history and history|length > 0 %}
+  <div class="card fu fu3">
+    <div class="c-hd">
+      <div>
+        <div class="c-title" style="font-size:16px;">Previous Evaluation History</div>
+        <div class="c-sub">Past review decisions and teacher feedback on this student's submissions.</div>
+      </div>
+    </div>
+
+    <div style="display:flex; flex-direction:column; gap:12px;">
+      {% for h in history %}
+      <div style="padding:14px; border-radius:10px; background:var(--bg0); border:1px solid var(--b0);">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; flex-wrap:wrap; gap:8px;">
+          <div style="display:flex; align-items:center; gap:8px;">
+            {% if h.action == 'APPROVE' %}
+              <span class="badge bag">Approved</span>
+            {% elif h.action == 'REQUEST_RESUBMISSION' %}
+              <span class="badge bar">Resubmission Requested</span>
+            {% elif h.action == 'REJECT' %}
+              <span class="badge bar">Rejected</span>
+            {% endif %}
+            <span style="font-size:13px; font-weight:700; color:var(--t0);">
+              Reviewed by {{ h.teacher.name if h.teacher else 'Teacher' }}
+            </span>
+          </div>
+          <span style="font-size:11.5px; color:var(--t2);">{{ h.created_at.strftime('%d %b %Y, %H:%M') }}</span>
+        </div>
+        <div style="font-size:13px; color:var(--t1); line-height:1.4;">
+          "{{ h.comments }}"
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+</div>
+
+<!-- High-Res Inspection Modal -->
+<div class="mbg" id="imageModal" onclick="closeImageModal()">
+  <div class="modal" style="max-width:650px; padding:16px; background:var(--bg1);" onclick="event.stopPropagation()">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+      <div style="font-family:var(--font-heading); font-size:16px; font-weight:700; color:var(--t0);">Photo Detail Inspection</div>
+      <button class="bico" onclick="closeImageModal()" style="border:none;"><i class="fas fa-times"></i></button>
+    </div>
+    <div style="text-align:center; background:#000; border-radius:12px; overflow:hidden; max-height:70vh; display:flex; align-items:center; justify-content:center;">
+      <img id="modalImg" src="" alt="Full view" style="max-width:100%; max-height:70vh; object-fit:contain;">
+    </div>
+  </div>
+</div>
+
+<script>
+function openImageModal(url) {
+  document.getElementById('modalImg').src = url;
+  document.getElementById('imageModal').classList.add('open');
+}
+function closeImageModal() {
+  document.getElementById('imageModal').classList.remove('open');
+}
+
+function appendFeedback(text) {
+  const ta = document.getElementById('commentsText');
+  if (ta.value && !ta.value.endsWith(' ')) {
+    ta.value += ' ' + text;
+  } else {
+    ta.value += text;
+  }
+}
+
+function syncFlaggedPhotos() {
+  const container = document.getElementById('flaggedInputsContainer');
+  container.replaceChildren();
+  const checkboxes = document.querySelectorAll('.photo-checkbox:checked');
+  checkboxes.forEach(cb => {
+    const input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = 'flagged_images';
+    input.value = cb.value;
+    container.appendChild(input);
+  });
+}
+
+function confirmAction(actionType) {
+  syncFlaggedPhotos();
+  const comments = document.getElementById('commentsText').value.trim();
+
+  if (actionType === 'APPROVE') {
+    if (!confirm('Approve these face photos for ' + '{{ student.name }}' + '? Approved photos will be authorized for FaceNet AI attendance recognition.')) {
+      return;
+    }
+  } else if (actionType === 'REQUEST_RESUBMISSION') {
+    if (comments.length < 5) {
+      alert('Please provide a clear comment (minimum 5 characters) explaining what needs to be corrected by the student.');
+      document.getElementById('commentsText').focus();
+      return;
+    }
+    if (!confirm('Request resubmission from ' + '{{ student.name }}' + '? The student will receive a notification and instructions.')) {
+      return;
+    }
+  } else if (actionType === 'REJECT') {
+    if (comments.length < 5) {
+      alert('Please enter a clear comment (minimum 5 characters) explaining the reason for rejection.');
+      document.getElementById('commentsText').focus();
+      return;
+    }
+    if (!confirm('Reject photo verification for ' + '{{ student.name }}' + '?')) {
+      return;
+    }
+  }
+
+  document.getElementById('actionInput').value = actionType;
+  document.getElementById('reviewActionForm').submit();
+}
+</script>
+{% endblock %}

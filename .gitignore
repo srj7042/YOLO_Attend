@@ -1,6 +1,16 @@
+# OS & Environment
 .DS_Store
 .env
 venv/
 .venv/
 __pycache__/
 *.pyc
+
+# Machine Learning Model Weights
+*.pt
+
+# User Data & Student Photos / Databases
+uploads/
+instance/
+*.db
+iii.jpg
