@@ -22,6 +22,13 @@ class ExtremeTesterSuite(unittest.TestCase):
         cls.app.config['WTF_CSRF_ENABLED'] = False
         cls.client = cls.app.test_client()
 
+    @classmethod
+    def tearDownClass(cls):
+        """Dispose engine connection pool to prevent unclosed-database ResourceWarnings."""
+        from extensions import db
+        with cls.app.app_context():
+            db.engine.dispose()
+
     def setUp(self):
         self.ctx = self.app.app_context()
         self.ctx.push()

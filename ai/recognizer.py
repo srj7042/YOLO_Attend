@@ -86,13 +86,19 @@ class StudentBiometricIndex:
 
             for s_id, (start, end) in self.student_slices.items():
                 dots = row_sims[start:end]
-                if len(dots) == 0:
+                n_dots = len(dots)
+                if n_dots == 0:
                     continue
-                max_s = float(np.max(dots))
-                k = min(3, len(dots))
-                top3_avg = float(np.mean(np.partition(dots, -k)[-k:]))
-                comb_score = 0.65 * top3_avg + 0.35 * max_s
-                student_scores[s_id] = float(comb_score)
+                elif n_dots == 1:
+                    comb_score = float(dots[0])
+                elif n_dots <= 3:
+                    max_s = float(np.max(dots))
+                    comb_score = 0.65 * float(np.mean(dots)) + 0.35 * max_s
+                else:
+                    max_s = float(np.max(dots))
+                    top3_avg = float(np.mean(np.partition(dots, -3)[-3:]))
+                    comb_score = 0.65 * top3_avg + 0.35 * max_s
+                student_scores[s_id] = comb_score
 
                 if comb_score > best_score:
                     best_score = comb_score

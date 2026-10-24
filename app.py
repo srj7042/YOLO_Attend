@@ -14,6 +14,18 @@ def create_app():
     login_manager.init_app(app)
     csrf.init_app(app)
 
+    # Enable SQLite high-concurrency WAL mode and busy timeout
+    if app.config.get('SQLALCHEMY_DATABASE_URI', '').startswith('sqlite'):
+        from sqlalchemy import event
+        with app.app_context():
+            @event.listens_for(db.engine, 'connect')
+            def set_sqlite_pragma(dbapi_connection, connection_record):
+                cursor = dbapi_connection.cursor()
+                cursor.execute("PRAGMA journal_mode=WAL")
+                cursor.execute("PRAGMA busy_timeout=5000")
+                cursor.execute("PRAGMA synchronous=NORMAL")
+                cursor.close()
+
     from models import User
     @login_manager.user_loader
     def load_user(user_id):
