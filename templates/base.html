@@ -282,6 +282,10 @@ tr:last-child td{border-bottom:none}tr:hover td{background:rgba(91,45,142,.04);c
     </a>
     {% endif %}
 
+    <a href="{{ url_for('hod.detention_list') }}" class="nav-item {% if request.endpoint == 'hod.detention_list' %}active{% endif %}">
+      <i class="fas fa-gavel"></i> <span>Detention Authority</span>
+    </a>
+
     {% if has_permission('view_reports') or has_permission('view_dashboard') %}
     <a href="{{ url_for('hod.audit_history') }}" class="nav-item {% if request.endpoint == 'hod.audit_history' %}active{% endif %}">
       <i class="fas fa-clock-rotate-left"></i> <span>Audit History</span>

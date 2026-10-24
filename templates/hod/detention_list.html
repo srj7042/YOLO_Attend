@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+
+{% block title %}Department Detention Console — {{ dept.name }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-4 py-4">
+    <!-- Header -->
+    <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+        <div>
+            <nav aria-label="breadcrumb">
+                <ol class="breadcrumb mb-1">
+                    <li class="breadcrumb-item"><a href="{{ url_for('hod.dashboard') }}">HOD Dashboard</a></li>
+                    <li class="breadcrumb-item active">Detention Management</li>
+                </ol>
+            </nav>
+            <h2 class="h3 fw-bold mb-0 text-dark">
+                <i class="fas fa-gavel text-danger me-2"></i> Department Detention & Defaulter Authority
+            </h2>
+            <p class="text-muted small mb-0">
+                Department of <strong>{{ dept.name }}</strong> ({{ dept.code }}) — Official Exam Barring & Exemption Review
+            </p>
+        </div>
+        <div class="d-flex gap-2">
+            <a href="{{ url_for('hod.detention_list', export='csv') }}" class="btn btn-outline-primary">
+                <i class="fas fa-file-export me-1"></i> Export Official Exam Notice (CSV)
+            </a>
+            <form method="POST" action="{{ url_for('hod.detention_list') }}" onsubmit="return confirm('WARNING: Are you sure you want to LOCK and FREEZE the official departmental detention list? This action will publish the final list to the Exam Cell and lock teacher recommendations.');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="lock_all">
+                <button type="submit" class="btn btn-danger fw-bold">
+                    <i class="fas fa-lock me-1"></i> Lock & Freeze Official Detention List
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Alert / Statutory Notice -->
+    <div class="alert alert-danger border-0 shadow-sm d-flex align-items-center mb-4" style="border-radius:12px;">
+        <i class="fas fa-exclamation-triangle fa-2x text-danger me-3"></i>
+        <div>
+            <h6 class="fw-bold mb-1">HOD Final Detention Authority</h6>
+            <p class="small mb-0">
+                Subject teachers submit provisional draft recommendations for students with attendance below <strong>75%</strong>. As Head of Department, you retain the sole statutory authority to verify medical certificates, sports/hackathon On-Duty representation, grant grace exemptions, or officially bar students from appearing in end-semester university examinations.
+            </p>
+        </div>
+    </div>
+
+    <!-- Metrics Cards -->
+    <div class="row g-3 mb-4">
+        <div class="col-md-4">
+            <div class="card border-0 shadow-sm p-3 h-100" style="border-radius:12px; border-left: 4px solid #f59e0b !important;">
+                <div class="text-muted small text-uppercase fw-bold">Total Defaulters (&lt; 75%)</div>
+                <div class="h2 fw-bold text-dark mt-1">{{ total_defaulters }}</div>
+                <div class="small text-muted">Flagged by system attendance calculations</div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card border-0 shadow-sm p-3 h-100" style="border-radius:12px; border-left: 4px solid #dc3545 !important;">
+                <div class="text-muted small text-uppercase fw-bold">Officially Detained (Barred)</div>
+                <div class="h2 fw-bold text-danger mt-1">{{ total_detained }}</div>
+                <div class="small text-muted">Confirmed barred by HOD order</div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card border-0 shadow-sm p-3 h-100" style="border-radius:12px; border-left: 4px solid #16a34a !important;">
+                <div class="text-muted small text-uppercase fw-bold">Exempted (Grace / Medical)</div>
+                <div class="h2 fw-bold text-success mt-1">{{ total_exempted }}</div>
+                <div class="small text-muted">Granted exam clearance by HOD</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Detention Review Table -->
+    <div class="card border-0 shadow-sm" style="border-radius:12px;">
+        <div class="card-header bg-white py-3 border-0 d-flex justify-content-between align-items-center">
+            <h5 class="fw-bold mb-0">Departmental Students Under Attendance Review</h5>
+            <span class="badge bg-light text-dark border">{{ detention_records|length }} Cases</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr class="text-uppercase" style="font-size: 11px; letter-spacing: 0.5px;">
+                        <th class="ps-4">Roll</th>
+                        <th>Reg Number</th>
+                        <th>Student Name</th>
+                        <th>Class / Division</th>
+                        <th>Attd %</th>
+                        <th>Faculty Draft Remark</th>
+                        <th>HOD Decision Status</th>
+                        <th>HOD Exemption / Barring Decision</th>
+                        <th class="pe-4 text-end">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in detention_records %}
+                    {% set st = item.student %}
+                    {% set stats = item.stats %}
+                    {% set rec = item.record %}
+                    <tr>
+                        <td class="ps-4 fw-bold">{{ st.roll_number or '—' }}</td>
+                        <td><code>{{ st.student_id }}</code></td>
+                        <td>
+                            <div class="fw-bold text-dark">{{ st.name }}</div>
+                            <div class="small text-muted">{{ st.email or '' }}</div>
+                        </td>
+                        <td>{{ st.class_ref.full_name if st.class_ref else 'Unassigned' }}</td>
+                        <td>
+                            <span class="fw-bold {% if stats.percentage < 75 %}text-danger{% else %}text-success{% endif %}">
+                                {{ stats.percentage }}%
+                            </span>
+                            <div class="small text-muted">({{ stats.attended }}/{{ stats.total }} lectures)</div>
+                        </td>
+                        <td>
+                            {% if rec and rec.teacher_remark %}
+                                <div class="badge bg-light text-dark border text-wrap text-start">
+                                    <i class="fas fa-comment-alt text-muted me-1"></i> {{ rec.teacher_remark }}
+                                </div>
+                            {% else %}
+                                <span class="text-muted small">None</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if item.status == 'DETAINED' %}
+                                <span class="badge bg-danger"><i class="fas fa-ban me-1"></i> DETAINED</span>
+                            {% elif item.status == 'EXEMPTED' %}
+                                <span class="badge bg-success"><i class="fas fa-check-circle me-1"></i> EXEMPTED</span>
+                            {% else %}
+                                <span class="badge bg-warning text-dark"><i class="fas fa-hourglass-half me-1"></i> PENDING HOD</span>
+                            {% endif %}
+                            {% if rec and rec.is_locked %}
+                                <span class="badge bg-secondary ms-1"><i class="fas fa-lock"></i> LOCKED</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <form method="POST" action="{{ url_for('hod.detention_list') }}" id="form_{{ st.id }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="student_id" value="{{ st.id }}">
+                                {% if rec %}
+                                    <input type="hidden" name="record_id" value="{{ rec.id }}">
+                                {% endif %}
+                                <input type="text" class="form-control form-control-sm mb-1" name="remark" 
+                                       value="{{ rec.hod_remark if rec else '' }}" 
+                                       placeholder="HOD remark / medical note..."
+                                       {% if rec and rec.is_locked %}disabled{% endif %}>
+                            </form>
+                        </td>
+                        <td class="pe-4 text-end">
+                            {% if not rec or not rec.is_locked %}
+                                <div class="btn-group btn-group-sm">
+                                    <button type="submit" form="form_{{ st.id }}" name="action" value="detain" class="btn btn-outline-danger" title="Confirm Detention for this Student">
+                                        <i class="fas fa-ban"></i> Detain
+                                    </button>
+                                    <button type="submit" form="form_{{ st.id }}" name="action" value="exempt" class="btn btn-outline-success" title="Grant Grace / Medical Exemption">
+                                        <i class="fas fa-check"></i> Exempt
+                                    </button>
+                                </div>
+                            {% else %}
+                                <span class="text-muted small fst-italic">Finalized</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="9" class="text-center py-4 text-muted">
+                            <i class="fas fa-check-circle fa-2x text-success mb-2 d-block"></i>
+                            No students currently flagged below 75% attendance in this department.
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

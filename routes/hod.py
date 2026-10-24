@@ -1,10 +1,13 @@
-from flask import Blueprint, render_template, redirect, url_for, request, flash, jsonify
+from flask import Blueprint, render_template, redirect, url_for, request, flash, jsonify, make_response
 from flask_login import login_required, current_user
+import csv
+import io
 from extensions import db
 from models import (
     User, Class, Subject, Student, AttendanceRecord, ApprovalRequest,
     Department, PendingStudent, AuditLog, ClassTeacherAssignment,
-    SubjectTeacherAssignment, generate_registration_and_roll_number
+    SubjectTeacherAssignment, generate_registration_and_roll_number,
+    StudentDetentionStatus, TimetableEntry
 )
 from utils.auth_utils import role_required, log_audit_event
 from utils.hod_service import (
@@ -1391,3 +1394,246 @@ def api_stats():
         return jsonify({'error': 'No authorized department'}), 403
     stats = get_department_stats(dept, current_user)
     return jsonify(stats)
+
+
+# =====================================================================
+# HOD OFFICIAL DETENTION MANAGEMENT CONSOLE (FINAL DETENTION AUTHORITY)
+# =====================================================================
+@hod_bp.route('/detention-list', methods=['GET', 'POST'])
+@login_required
+@role_required('hod', 'admin')
+def detention_list():
+    """
+    Official Departmental Detention Console:
+    - Scoped strictly to HOD's department.
+    - Gathers all department students below the 75% threshold and drafts from faculty.
+    - HOD has final authority to Detain (bar from university exams), Exempt (medical/grace), or Freeze & Publish.
+    - Exports official detention notice CSV for Exam Cell.
+    """
+    dept = get_hod_department(current_user)
+    if not dept:
+        flash('No authorized department linked to your profile.', 'error')
+        return redirect(url_for('hod.dashboard'))
+
+    # Retrieve all classes in department
+    classes = Class.query.filter_by(department_id=dept.id).order_by(Class.year.asc(), Class.section.asc()).all()
+    class_ids = [c.id for c in classes]
+
+    # Retrieve all students in department or in department classes
+    students = Student.query.filter(
+        or_(
+            Student.department_id == dept.id,
+            Student.class_id.in_(class_ids or [0])
+        )
+    ).order_by(Student.roll_number.asc()).all()
+
+    # Handle HOD Actions
+    if request.method == 'POST':
+        action = request.form.get('action')
+        record_id = request.form.get('record_id', type=int)
+        student_id = request.form.get('student_id', type=int)
+        remark = request.form.get('remark', '').strip()
+
+        if action in ('detain', 'exempt'):
+            det_rec = None
+            if record_id:
+                det_rec = StudentDetentionStatus.query.get(record_id)
+            elif student_id:
+                det_rec = StudentDetentionStatus.query.filter_by(student_id=student_id, department_id=dept.id).first()
+
+            if not det_rec and student_id:
+                st = Student.query.get(student_id)
+                if st:
+                    stats = st.calculate_attendance_stats()
+                    det_rec = StudentDetentionStatus(
+                        student_id=st.id,
+                        department_id=dept.id,
+                        class_id=st.class_id,
+                        total_lectures=stats['total'],
+                        attended_lectures=stats['attended'],
+                        attendance_percentage=stats['percentage']
+                    )
+                    db.session.add(det_rec)
+
+            if det_rec:
+                det_rec.hod_status = 'DETAINED' if action == 'detain' else 'EXEMPTED'
+                if remark:
+                    det_rec.hod_remark = remark
+                det_rec.reviewed_by_hod_id = current_user.id
+                det_rec.hod_reviewed_at = datetime.utcnow()
+                db.session.commit()
+                flash(f"Student detention status updated to {det_rec.hod_status}.", 'success')
+
+        elif action == 'lock_all':
+            # Freeze and publish official list
+            recs = StudentDetentionStatus.query.filter_by(department_id=dept.id).all()
+            for r in recs:
+                r.is_locked = True
+                if r.hod_status == 'PENDING_HOD':
+                    r.hod_status = 'DETAINED' if r.attendance_percentage < 75.0 else 'EXEMPTED'
+                r.reviewed_by_hod_id = current_user.id
+                r.hod_reviewed_at = datetime.utcnow()
+
+            db.session.commit()
+            log_audit_event(current_user.id, 'HOD_DETENTION_LIST_LOCKED', 'StudentDetentionStatus', f"Official detention list locked for department {dept.name}")
+            flash('Official Department Detention List has been LOCKED and published to Exam Cell.', 'success')
+
+        return redirect(url_for('hod.detention_list'))
+
+    # Compile defaulters and existing detention records
+    detention_records = []
+    total_defaulters = 0
+    total_detained = 0
+    total_exempted = 0
+
+    for st in students:
+        stats = st.calculate_attendance_stats()
+        existing_rec = StudentDetentionStatus.query.filter_by(student_id=st.id, department_id=dept.id).first()
+
+        # If student is < 75% or has an explicit detention record, include in review console
+        if stats['is_defaulter'] or existing_rec:
+            if stats['is_defaulter']:
+                total_defaulters += 1
+            if existing_rec:
+                if existing_rec.hod_status == 'DETAINED':
+                    total_detained += 1
+                elif existing_rec.hod_status == 'EXEMPTED':
+                    total_exempted += 1
+
+            detention_records.append({
+                'student': st,
+                'stats': stats,
+                'record': existing_rec,
+                'status': existing_rec.hod_status if existing_rec else 'PENDING_HOD'
+            })
+
+    # CSV Export for Exam Cell
+    if request.args.get('export') == 'csv':
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(['GH Raisoni College of Engineering and Management'])
+        writer.writerow([f"OFFICIAL DEPARTMENT DETENTION LIST - {dept.name.upper()}"])
+        writer.writerow([f"Generated On: {datetime.now().strftime('%Y-%m-%d %H:%M')}", f"Authorized HOD: {current_user.name}"])
+        writer.writerow([])
+        writer.writerow(['Roll No', 'Registration No', 'Student Name', 'Class/Div', 'Attendance %', 'Total Conducted', 'Attended', 'Detention Status', 'Faculty Remark', 'HOD Decision Remark'])
+        for item in detention_records:
+            st = item['student']
+            rec = item['record']
+            writer.writerow([
+                st.roll_number or 'N/A',
+                st.student_id or 'N/A',
+                st.name,
+                st.class_ref.full_name if st.class_ref else 'Unassigned',
+                f"{item['stats']['percentage']}%",
+                item['stats']['total'],
+                item['stats']['attended'],
+                item['status'],
+                rec.teacher_remark if (rec and rec.teacher_remark) else 'N/A',
+                rec.hod_remark if (rec and rec.hod_remark) else 'None'
+            ])
+        resp = make_response(output.getvalue())
+        resp.headers['Content-Disposition'] = f"attachment; filename=Detention_List_{dept.code}_{date.today().strftime('%Y%m%d')}.csv"
+        resp.headers['Content-Type'] = 'text/csv'
+        return resp
+
+    return render_template(
+        'hod/detention_list.html',
+        dept=dept,
+        detention_records=detention_records,
+        total_defaulters=total_defaulters,
+        total_detained=total_detained,
+        total_exempted=total_exempted
+    )
+
+
+# =====================================================================
+# BULK TIMETABLE CSV UPLOADER WITH CONFLICT DETECTION
+# =====================================================================
+@hod_bp.route('/upload-timetable-csv', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def upload_timetable_csv():
+    """
+    Drag-and-drop / file upload for full semester timetable CSV.
+    Detects faculty, class, and room schedule clashes before saving.
+    """
+    dept = get_hod_department(current_user)
+    if 'timetable_csv' not in request.files:
+        flash('No CSV file uploaded.', 'error')
+        return redirect(url_for('hod.dashboard'))
+
+    f = request.files['timetable_csv']
+    if not f or not f.filename.endswith('.csv'):
+        flash('Invalid file. Please upload a standard .csv file.', 'error')
+        return redirect(url_for('hod.dashboard'))
+
+    stream = io.StringIO(f.stream.read().decode('UTF-8'), newline=None)
+    reader = csv.DictReader(stream)
+
+    success_count = 0
+    conflict_reports = []
+    line_num = 1
+
+    for row in reader:
+        line_num += 1
+        day = (row.get('day') or row.get('day_of_week') or '').strip().capitalize()
+        period_str = (row.get('period') or row.get('period_number') or '').strip()
+        start_time = (row.get('start_time') or '09:00').strip()
+        end_time = (row.get('end_time') or '10:00').strip()
+        class_name = (row.get('class') or row.get('class_name') or '').strip()
+        subj_code = (row.get('subject_code') or row.get('subject') or '').strip()
+        teacher_uname = (row.get('teacher') or row.get('teacher_username') or '').strip()
+        room = (row.get('room') or row.get('room_number') or '').strip()
+
+        if not day or not period_str:
+            continue
+
+        try:
+            period = int(period_str)
+        except ValueError:
+            continue
+
+        # Entity Lookups
+        cls_obj = Class.query.filter(or_(Class.name == class_name, Class.section == class_name)).first()
+        subj_obj = Subject.query.filter(or_(Subject.code == subj_code, Subject.name == subj_code)).first()
+        teacher_obj = User.query.filter(or_(User.username == teacher_uname, User.name == teacher_uname)).first()
+
+        teacher_id = teacher_obj.id if teacher_obj else None
+        class_id = cls_obj.id if cls_obj else (subj_obj.class_id if subj_obj else None)
+        subject_id = subj_obj.id if subj_obj else None
+
+        # Clash Detection
+        clashes = TimetableEntry.check_conflicts(
+            teacher_id=teacher_id,
+            class_id=class_id,
+            day_of_week=day,
+            period_number=period,
+            room_number=room
+        )
+
+        if clashes:
+            conflict_reports.append(f"Row {line_num} ({day} P{period}): {'; '.join(clashes)}")
+            continue
+
+        entry = TimetableEntry(
+            department_id=dept.id if dept else (cls_obj.department_id if cls_obj else None),
+            class_id=class_id,
+            subject_id=subject_id,
+            teacher_id=teacher_id,
+            day_of_week=day,
+            period_number=period,
+            start_time=start_time,
+            end_time=end_time,
+            room_number=room or 'TBD',
+            is_active=True
+        )
+        db.session.add(entry)
+        success_count += 1
+
+    db.session.commit()
+    msg = f"Timetable CSV processed: Successfully added {success_count} schedule slot(s)."
+    if conflict_reports:
+        msg += f" (Note {len(conflict_reports)} conflict(s) skipped: {conflict_reports[0]})"
+    flash(msg, 'success' if not conflict_reports else 'warning')
+    return redirect(url_for('hod.dashboard'))
+

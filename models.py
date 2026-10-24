@@ -396,6 +396,35 @@ class Student(db.Model):
         sub = self.latest_photo_submission
         return sub.status if sub else 'NOT_SUBMITTED'
 
+    def calculate_attendance_stats(self, subject_id=None):
+        """Computes total conducted, attended, percentage, and 75% defaulter flag."""
+        from models import AttendanceRecord
+        q = AttendanceRecord.query.filter_by(student_id=self.id)
+        if subject_id:
+            q = q.filter_by(subject_id=subject_id)
+        total = q.count()
+        if total == 0:
+            return {'total': 0, 'attended': 0, 'percentage': 100.0, 'is_defaulter': False}
+        attended = q.filter(
+            db.or_(
+                AttendanceRecord.status == 'present',
+                AttendanceRecord.method == 'approved',
+                AttendanceRecord.remark.isnot(None)
+            )
+        ).count()
+        pct = round((attended / total) * 100, 1)
+        return {
+            'total': total,
+            'attended': attended,
+            'percentage': pct,
+            'is_defaulter': pct < 75.0
+        }
+
+    @property
+    def latest_detention_status(self):
+        from models import StudentDetentionStatus
+        return StudentDetentionStatus.query.filter_by(student_id=self.id).order_by(StudentDetentionStatus.id.desc()).first()
+
 
 class StudentTrainingImage(db.Model):
     __tablename__ = 'student_training_images'
@@ -687,3 +716,81 @@ class TimetableEntry(db.Model):
             'academic_year': self.academic_year,
             'is_active': self.is_active
         }
+
+    @classmethod
+    def check_conflicts(cls, teacher_id, class_id, day_of_week, period_number, room_number=None, exclude_id=None):
+        """
+        Detects schedule clashes before saving:
+        1. Faculty clash: Teacher already assigned to another class at this day and period.
+        2. Class clash: Class already has a lecture at this day and period.
+        3. Room clash: Room already occupied by another class at this day and period.
+        Returns list of human-readable conflict error strings.
+        """
+        conflicts = []
+        q = cls.query.filter_by(day_of_week=day_of_week, period_number=period_number, is_active=True)
+        if exclude_id:
+            q = q.filter(cls.id != exclude_id)
+
+        existing_entries = q.all()
+        for e in existing_entries:
+            if teacher_id and e.teacher_id == teacher_id:
+                t_name = e.teacher.name if e.teacher else f"Teacher #{teacher_id}"
+                c_name = e.class_ref.full_name if e.class_ref else f"Class #{e.class_id}"
+                conflicts.append(f"Faculty Conflict: {t_name} is already scheduled for {c_name} on {day_of_week} Period {period_number}.")
+            if class_id and e.class_id == class_id:
+                sub_name = e.subject.name if e.subject else f"Subject #{e.subject_id}"
+                conflicts.append(f"Class Conflict: Class already has '{sub_name}' scheduled on {day_of_week} Period {period_number}.")
+            if room_number and e.room_number and e.room_number.strip().lower() == room_number.strip().lower():
+                c_name = e.class_ref.full_name if e.class_ref else f"Class #{e.class_id}"
+                conflicts.append(f"Room Conflict: Room '{room_number}' is already occupied by {c_name} on {day_of_week} Period {period_number}.")
+        return conflicts
+
+
+class StudentDetentionStatus(db.Model):
+    """
+    Official Institutional Detention & Defaulter List Model:
+    - Subject/Class Teachers flag students < 75% attendance and submit draft recommendations.
+    - HODs have authoritative power to review, grant medical/grace exemptions, or officially detain students from exams.
+    """
+    __tablename__ = 'student_detention_statuses'
+    id = db.Column(db.Integer, primary_key=True)
+    student_id = db.Column(db.Integer, db.ForeignKey('students.id', ondelete='CASCADE'), nullable=False, index=True)
+    department_id = db.Column(db.Integer, db.ForeignKey('departments.id', ondelete='CASCADE'), nullable=False, index=True)
+    class_id = db.Column(db.Integer, db.ForeignKey('classes.id', ondelete='CASCADE'), nullable=True, index=True)
+    subject_id = db.Column(db.Integer, db.ForeignKey('subjects.id', ondelete='CASCADE'), nullable=True, index=True)
+    academic_year = db.Column(db.String(20), default='2026-2027')
+    total_lectures = db.Column(db.Integer, default=0)
+    attended_lectures = db.Column(db.Integer, default=0)
+    attendance_percentage = db.Column(db.Float, default=0.0)
+
+    # Teacher Draft Recommendation
+    teacher_recommended = db.Column(db.Boolean, default=True)  # True = Teacher flags for detention
+    teacher_remark = db.Column(db.String(255), nullable=True)  # e.g., "Critical shortage - absent in labs"
+    teacher_submitted_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    # HOD Final Detention Authority
+    hod_status = db.Column(db.String(30), default='PENDING_HOD')  # 'PENDING_HOD', 'DETAINED', 'EXEMPTED'
+    hod_remark = db.Column(db.String(255), nullable=True)  # e.g., "Medical exemption approved by HOD"
+    hod_reviewed_at = db.Column(db.DateTime, nullable=True)
+    reviewed_by_hod_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    is_locked = db.Column(db.Boolean, default=False)  # When HOD locks and freezes the official list
+
+    student = db.relationship('Student', backref=db.backref('detention_records', lazy=True, cascade='all, delete-orphan'))
+    department = db.relationship('Department', backref=db.backref('detention_records', lazy=True, cascade='all, delete-orphan'))
+    class_ref = db.relationship('Class', backref=db.backref('detention_records', lazy=True, cascade='all, delete-orphan'))
+    subject = db.relationship('Subject', backref=db.backref('detention_records', lazy=True, cascade='all, delete-orphan'))
+    reviewed_by_hod = db.relationship('User', foreign_keys=[reviewed_by_hod_id])
+
+    __table_args__ = (
+        db.Index('idx_sds_dept_status', 'department_id', 'hod_status'),
+        db.Index('idx_sds_student_subject', 'student_id', 'subject_id'),
+    )
+
+    @property
+    def status_badge_class(self):
+        if self.hod_status == 'DETAINED':
+            return 'bg-danger text-white'
+        elif self.hod_status == 'EXEMPTED':
+            return 'bg-success text-white'
+        return 'bg-warning text-dark'
+

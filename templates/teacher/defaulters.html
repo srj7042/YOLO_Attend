@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+
+{% block title %}Defaulter & Detention Draft — {{ subject.name }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-4 py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+        <div>
+            <nav aria-label="breadcrumb">
+                <ol class="breadcrumb mb-1">
+                    <li class="breadcrumb-item"><a href="{{ url_for('teacher.dashboard') }}">Dashboard</a></li>
+                    <li class="breadcrumb-item"><a href="{{ url_for('teacher.mark_attendance', subject_id=subject.id) }}">Attendance</a></li>
+                    <li class="breadcrumb-item active">Defaulters Draft</li>
+                </ol>
+            </nav>
+            <h2 class="h3 fw-bold mb-0 text-dark">
+                <i class="fas fa-user-slash text-danger me-2"></i> Attendance Defaulter Draft Console
+            </h2>
+            <p class="text-muted small mb-0">
+                <strong>{{ subject.name }}</strong> ({{ subject.code or 'N/A' }}) — Class: {{ subject.class_ref.full_name if subject.class_ref else 'General' }}
+            </p>
+        </div>
+        <div class="d-flex gap-2">
+            <a href="{{ url_for('teacher.monthly_register', subject_id=subject.id) }}" class="btn btn-outline-primary">
+                <i class="fas fa-file-invoice me-1"></i> Monthly Register
+            </a>
+            <a href="{{ url_for('teacher.mark_attendance', subject_id=subject.id) }}" class="btn btn-outline-secondary">
+                <i class="fas fa-calendar-check me-1"></i> Back to Attendance
+            </a>
+        </div>
+    </div>
+
+    <!-- Alert / Institutional Guideline Banner -->
+    <div class="alert alert-warning border-0 shadow-sm d-flex align-items-center mb-4" style="border-radius:12px;">
+        <i class="fas fa-info-circle fa-2x text-warning me-3"></i>
+        <div>
+            <h6 class="fw-bold mb-1">Mandatory 75% Attendance Rule & Detention Workflow</h6>
+            <p class="small mb-0">
+                Students below <strong>75.0%</strong> are automatically flagged. As the faculty member, you can recommend detention, specify remarks (medical leaves, hackathon ODs, unexcused absences), and submit the draft to the <strong>Head of Department (HOD)</strong>. The HOD retains the final authority to officially detain students from university examinations.
+            </p>
+        </div>
+    </div>
+
+    <!-- Summary Metrics Cards -->
+    <div class="row g-3 mb-4">
+        <div class="col-md-4">
+            <div class="card border-0 shadow-sm p-3 h-100" style="border-radius:12px; border-left: 4px solid #0F204C !important;">
+                <div class="text-muted small text-uppercase fw-bold">Total Enrolled Students</div>
+                <div class="h2 fw-bold text-dark mt-1">{{ total_students }}</div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card border-0 shadow-sm p-3 h-100" style="border-radius:12px; border-left: 4px solid #dc3545 !important;">
+                <div class="text-muted small text-uppercase fw-bold">Defaulters (&lt; 75%)</div>
+                <div class="h2 fw-bold text-danger mt-1">{{ defaulter_count }}</div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card border-0 shadow-sm p-3 h-100" style="border-radius:12px; border-left: 4px solid #28a745 !important;">
+                <div class="text-muted small text-uppercase fw-bold">Eligible Students (&ge; 75%)</div>
+                <div class="h2 fw-bold text-success mt-1">{{ total_students - defaulter_count }}</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Defaulter Table Form -->
+    <form method="POST" action="{{ url_for('teacher.defaulters', subject_id=subject.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="card border-0 shadow-sm" style="border-radius:12px;">
+            <div class="card-header bg-white py-3 border-0 d-flex justify-content-between align-items-center">
+                <h5 class="fw-bold mb-0">Student Attendance Ledger & Detention Drafts</h5>
+                <button type="submit" class="btn btn-danger px-4 fw-bold">
+                    <i class="fas fa-paper-plane me-2"></i> Submit Draft Recommendations to HOD
+                </button>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr class="text-uppercase" style="font-size: 11px; letter-spacing: 0.5px;">
+                            <th class="ps-4">Roll</th>
+                            <th>Student ID</th>
+                            <th>Student Name</th>
+                            <th>Conducted</th>
+                            <th>Attended</th>
+                            <th>Attendance %</th>
+                            <th>Status</th>
+                            <th>Flag for Detention</th>
+                            <th>Faculty Recommendation Remark</th>
+                            <th class="pe-4">HOD Review Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in student_records %}
+                        {% set st = item.student %}
+                        {% set stats = item.stats %}
+                        {% set det = item.det_status %}
+                        <tr class="{% if item.is_defaulter %}table-danger-subtle{% endif %}">
+                            <td class="ps-4 fw-bold">{{ st.roll_number or '—' }}</td>
+                            <td><code>{{ st.student_id }}</code></td>
+                            <td>
+                                <div class="fw-bold text-dark">{{ st.name }}</div>
+                                <div class="small text-muted">{{ st.branch or '' }}</div>
+                            </td>
+                            <td>{{ stats.total }}</td>
+                            <td class="fw-bold">{{ stats.attended }}</td>
+                            <td>
+                                <div class="d-flex align-items-center gap-2">
+                                    <div class="progress flex-grow-1" style="height: 6px; width: 70px;">
+                                        <div class="progress-bar {% if stats.percentage >= 75 %}bg-success{% elif stats.percentage >= 65 %}bg-warning{% else %}bg-danger{% endif %}" 
+                                             style="width: {{ stats.percentage }}%;"></div>
+                                    </div>
+                                    <span class="fw-bold {% if stats.percentage >= 75 %}text-success{% else %}text-danger{% endif %}">{{ stats.percentage }}%</span>
+                                </div>
+                            </td>
+                            <td>
+                                {% if item.is_defaulter %}
+                                    <span class="badge bg-danger"><i class="fas fa-exclamation-triangle me-1"></i> DEFAULTER</span>
+                                {% else %}
+                                    <span class="badge bg-success">ELIGIBLE</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" name="flag_{{ st.id }}" id="flag_{{ st.id }}"
+                                           {% if (det and det.teacher_recommended) or (not det and item.is_defaulter) %}checked{% endif %}
+                                           {% if det and det.is_locked %}disabled{% endif %}>
+                                    <label class="form-check-label small" for="flag_{{ st.id }}">Recommend</label>
+                                </div>
+                            </td>
+                            <td>
+                                <input type="text" class="form-control form-control-sm" name="remark_{{ st.id }}" 
+                                       value="{{ det.teacher_remark if det else '' }}" 
+                                       placeholder="e.g. Medical leave, Hackathon OD..."
+                                       {% if det and det.is_locked %}disabled{% endif %}>
+                            </td>
+                            <td class="pe-4">
+                                {% if det %}
+                                    {% if det.hod_status == 'DETAINED' %}
+                                        <span class="badge bg-danger"><i class="fas fa-ban me-1"></i> DETAINED BY HOD</span>
+                                    {% elif det.hod_status == 'EXEMPTED' %}
+                                        <span class="badge bg-success"><i class="fas fa-check-circle me-1"></i> EXEMPTED</span>
+                                    {% else %}
+                                        <span class="badge bg-warning text-dark"><i class="fas fa-clock me-1"></i> PENDING HOD</span>
+                                    {% endif %}
+                                    {% if det.hod_remark %}
+                                        <div class="small text-muted mt-1 fst-italic">"{{ det.hod_remark }}"</div>
+                                    {% endif %}
+                                {% else %}
+                                    <span class="text-muted small">Not Submitted</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="card-footer bg-white py-3 border-0 d-flex justify-content-end">
+                <button type="submit" class="btn btn-danger px-4 fw-bold">
+                    <i class="fas fa-paper-plane me-2"></i> Submit Draft Recommendations to HOD
+                </button>
+            </div>
+        </div>
+    </form>
+</div>
+{% endblock %}

@@ -314,6 +314,14 @@
         <span style="background: rgba(6, 182, 212, 0.12); color: var(--cyan); border: 1px solid rgba(6, 182, 212, 0.3); padding: 6px 14px; border-radius: 30px; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px;">
             <i class="fas fa-calendar-check"></i> 3-Day Window ({{ window_min }} to {{ window_max }})
         </span>
+        {% if subject %}
+        <a href="{{ url_for('teacher.defaulters', subject_id=subject.id) }}" class="btn bs btn-sm" style="font-size:12px; background: rgba(239, 68, 68, 0.12); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.3);">
+            <i class="fas fa-triangle-exclamation"></i> Defaulters (< 75%)
+        </a>
+        <a href="{{ url_for('teacher.monthly_register', subject_id=subject.id) }}" class="btn bs btn-sm" style="font-size:12px; background: rgba(16, 185, 129, 0.12); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3);">
+            <i class="fas fa-file-invoice"></i> Monthly Register (A4/CSV)
+        </a>
+        {% endif %}
         <a href="{{ url_for('teacher.timetable') }}" class="btn bs btn-sm" style="font-size:12px;">
             <i class="fas fa-calendar-days"></i> My Timetable
         </a>
@@ -567,7 +575,23 @@
                                 <div class="st-info">
                                     <div class="st-avatar">{{ st.obj.name[:1] }}</div>
                                     <div>
-                                        <div class="st-name">{{ st.obj.name }}</div>
+                                        <div class="st-name" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                            <span>{{ st.obj.name }}</span>
+                                            {% if st.is_defaulter %}
+                                                <span class="badge" style="background:rgba(239,68,68,0.15); color:#ef4444; border:1px solid rgba(239,68,68,0.3); font-size:10px; font-weight:700; padding:2px 6px; border-radius:4px;" title="Attendance below 75%">
+                                                    <i class="fas fa-triangle-exclamation"></i> &lt;75% ({{ st.attendance_pct }}%)
+                                                </span>
+                                            {% else %}
+                                                <span class="badge" style="background:rgba(16,185,129,0.1); color:#10b981; font-size:10px; font-weight:700; padding:2px 6px; border-radius:4px;" title="Attendance percentage">
+                                                    {{ st.attendance_pct }}%
+                                                </span>
+                                            {% endif %}
+                                            {% if st.is_borderline %}
+                                                <span class="badge" style="background:rgba(245,158,11,0.2); color:#d97706; border:1px solid rgba(245,158,11,0.4); font-size:10px; font-weight:700; padding:2px 6px; border-radius:4px;" title="Borderline AI Match ({{ st.confidence }}%). Teacher review recommended.">
+                                                    <i class="fas fa-exclamation-circle"></i> Review Match ({{ st.confidence }}%)
+                                                </span>
+                                            {% endif %}
+                                        </div>
                                         <div class="st-id">
                                             Roll: <strong>{{ st.roll_number }}</strong> &bull; {{ st.obj.student_id }}
                                         </div>

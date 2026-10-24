@@ -5,7 +5,7 @@ from models import (
     User, Class, Subject, Student, StudentTrainingImage, AttendanceRecord,
     ApprovalRequest, Department, ClassTeacherAssignment, SubjectTeacherAssignment,
     PhotoVerificationRequest, StudentPhotoSubmissionImage, PhotoReviewHistory,
-    Notification, AuditLog, TimetableEntry
+    Notification, AuditLog, TimetableEntry, StudentDetentionStatus
 )
 from extensions import db
 from datetime import datetime, date, timedelta
@@ -689,10 +689,15 @@ def mark_attendance():
                         'student_id': s.student_id,
                         'confidence': conf
                     })
+                stats = s.calculate_attendance_stats(subject_id=subject.id if subject else None)
+                is_borderline = is_pres and (50 <= conf <= 58)
                 student_data.append({
                     'obj': s,
                     'is_present': is_pres,
                     'confidence': conf,
+                    'is_borderline': is_borderline,
+                    'attendance_pct': stats['percentage'],
+                    'is_defaulter': stats['is_defaulter'],
                     'method': rec.method if rec else None,
                     'remark': rec.remark if rec else None,
                     'is_finalized': is_finalized,
@@ -1945,4 +1950,208 @@ def deactivate_subject_faculty(assignment_id):
 @teacher_required
 def my_class():
     return redirect(url_for('teacher.class_allotments'))
+
+
+# =====================================================================
+# DEFAULTERS & DETENTION DRAFT SUBMISSION (TEACHER WORKFLOW)
+# =====================================================================
+@teacher_bp.route('/defaulters/<int:subject_id>', methods=['GET', 'POST'])
+@login_required
+@teacher_required
+def defaulters(subject_id):
+    """
+    Teacher Defaulter Draft Console:
+    - Lists enrolled students with attendance stats (< 75% flagged as Defaulters).
+    - Allows faculty to enter teacher remarks (medical, sports, academic warning).
+    - Submits provisional draft list to HOD for final detention approval and exam barring.
+    """
+    subject = Subject.query.get_or_404(subject_id)
+    students = Student.query.filter_by(class_id=subject.class_id).order_by(Student.roll_number.asc()).all()
+
+    # Calculate live stats
+    student_records = []
+    defaulter_count = 0
+    for st in students:
+        stats = st.calculate_attendance_stats(subject.id)
+        det_status = StudentDetentionStatus.query.filter_by(student_id=st.id, subject_id=subject.id).first()
+        is_def = stats['is_defaulter']
+        if is_def:
+            defaulter_count += 1
+        student_records.append({
+            'student': st,
+            'stats': stats,
+            'det_status': det_status,
+            'is_defaulter': is_def
+        })
+
+    if request.method == 'POST':
+        # Submit draft recommendations to HOD
+        submitted_count = 0
+        for item in student_records:
+            st = item['student']
+            stats = item['stats']
+            is_flagged = request.form.get(f'flag_{st.id}') == 'on' or stats['is_defaulter']
+            remark = request.form.get(f'remark_{st.id}', '').strip()
+
+            if is_flagged or item['det_status']:
+                status_rec = item['det_status']
+                if not status_rec:
+                    status_rec = StudentDetentionStatus(
+                        student_id=st.id,
+                        department_id=st.department_id or (subject.class_ref.department_id if subject.class_ref else None),
+                        class_id=subject.class_id,
+                        subject_id=subject.id,
+                        academic_year='2026-2027',
+                        hod_status='PENDING_HOD'
+                    )
+                    db.session.add(status_rec)
+
+                # Do not override if already finalized/locked by HOD
+                if not status_rec.is_locked:
+                    status_rec.total_lectures = stats['total']
+                    status_rec.attended_lectures = stats['attended']
+                    status_rec.attendance_percentage = stats['percentage']
+                    status_rec.teacher_recommended = is_flagged
+                    if remark:
+                        status_rec.teacher_remark = remark
+                    status_rec.teacher_submitted_at = datetime.utcnow()
+                    status_rec.hod_status = 'PENDING_HOD'
+                    submitted_count += 1
+
+        db.session.commit()
+        flash(f'Provisional Defaulter List ({submitted_count} student records) submitted to HOD for final detention approval.', 'success')
+        return redirect(url_for('teacher.defaulters', subject_id=subject.id))
+
+    return render_template(
+        'teacher/defaulters.html',
+        subject=subject,
+        student_records=student_records,
+        total_students=len(students),
+        defaulter_count=defaulter_count
+    )
+
+
+# =====================================================================
+# CYBERVIDYA MONTHLY ATTENDANCE & SYLLABUS REGISTER EXPORT
+# =====================================================================
+@teacher_bp.route('/monthly-register/<int:subject_id>')
+@login_required
+@teacher_required
+def monthly_register(subject_id):
+    """
+    Generates official CyberVidya monthly attendance and syllabus coverage register:
+    - Days 1 to 31 grid (P / A / OD)
+    - Total lectures conducted and attended per student
+    - Bottom syllabus log (Topics Covered by date & lecture slot)
+    - Formal institutional headers with faculty and HOD signature areas.
+    """
+    import calendar
+    subject = Subject.query.get_or_404(subject_id)
+
+    today = date.today()
+    try:
+        month = int(request.args.get('month', today.month))
+        year = int(request.args.get('year', today.year))
+    except (ValueError, TypeError):
+        month = today.month
+        year = today.year
+
+    month_name = calendar.month_name[month]
+    _, num_days = calendar.monthrange(year, month)
+    days_range = list(range(1, num_days + 1))
+
+    # Fetch enrolled students
+    students = Student.query.filter_by(class_id=subject.class_id).order_by(Student.roll_number.asc()).all()
+
+    # Fetch attendance records in this month
+    start_date = date(year, month, 1)
+    end_date = date(year, month, num_days)
+
+    records = AttendanceRecord.query.filter(
+        AttendanceRecord.subject_id == subject.id,
+        AttendanceRecord.date >= start_date,
+        AttendanceRecord.date <= end_date
+    ).all()
+
+    # Build attendance matrix [student_id][day] = 'P' / 'A' / 'OD'
+    matrix = {s.id: {} for s in students}
+    # Track lecture topics covered by date
+    syllabus_ledger = {}  # date -> {slot, topic, present, absent}
+    distinct_dates = set()
+
+    for r in records:
+        day_num = r.date.day
+        distinct_dates.add(r.date)
+        if r.student_id in matrix:
+            if r.status == 'present':
+                matrix[r.student_id][day_num] = 'OD' if r.remark else 'P'
+            else:
+                matrix[r.student_id][day_num] = 'A'
+
+        if r.date not in syllabus_ledger and (r.topic_covered or r.time_slot):
+            syllabus_ledger[r.date] = {
+                'date': r.date,
+                'slot': r.time_slot or 'Standard Slot',
+                'topic': r.topic_covered or 'Course Curriculum Lecture'
+            }
+
+    # Summary metrics per student
+    student_summaries = []
+    total_conducted_month = len(distinct_dates)
+
+    for st in students:
+        p_count = sum(1 for d in days_range if matrix[st.id].get(d) in ('P', 'OD'))
+        pct = round((p_count / max(1, total_conducted_month)) * 100, 1) if total_conducted_month > 0 else 100.0
+        student_summaries.append({
+            'student': st,
+            'days': matrix[st.id],
+            'present_count': p_count,
+            'percentage': pct,
+            'is_defaulter': pct < 75.0 and total_conducted_month > 0
+        })
+
+    syllabus_list = sorted(syllabus_ledger.values(), key=lambda x: x['date'])
+
+    # CSV Export support
+    if request.args.get('format') == 'csv':
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(['GH Raisoni College of Engineering and Management'])
+        writer.writerow([f"Monthly Attendance Register - {subject.name} ({month_name} {year})"])
+        writer.writerow([f"Class: {subject.class_ref.full_name if subject.class_ref else 'N/A'}", f"Faculty: {current_user.name}"])
+        writer.writerow([])
+        # Header row
+        header = ['Roll No', 'Registration No', 'Student Name'] + [str(d) for d in days_range] + ['Total Present', 'Total Conducted', 'Attendance %']
+        writer.writerow(header)
+        for item in student_summaries:
+            s = item['student']
+            row = [s.roll_number or '', s.student_id or '', s.name]
+            for d in days_range:
+                row.append(item['days'].get(d, '-'))
+            row.extend([item['present_count'], total_conducted_month, f"{item['percentage']}%"])
+            writer.writerow(row)
+
+        writer.writerow([])
+        writer.writerow(['--- LECTURE SYLLABUS COVERAGE LEDGER ---'])
+        writer.writerow(['Date', 'Slot / Period', 'Topic Covered'])
+        for syl in syllabus_list:
+            writer.writerow([syl['date'].strftime('%Y-%m-%d'), syl['slot'], syl['topic']])
+
+        resp = make_response(output.getvalue())
+        resp.headers['Content-Disposition'] = f"attachment; filename=Register_{subject.code or 'SUB'}_{month_name}_{year}.csv"
+        resp.headers['Content-Type'] = 'text/csv'
+        return resp
+
+    return render_template(
+        'teacher/monthly_register.html',
+        subject=subject,
+        month=month,
+        year=year,
+        month_name=month_name,
+        days_range=days_range,
+        student_summaries=student_summaries,
+        total_conducted=total_conducted_month,
+        syllabus_list=syllabus_list
+    )
+
 

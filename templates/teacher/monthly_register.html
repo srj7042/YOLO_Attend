@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CyberVidya Monthly Attendance & Syllabus Register — {{ subject.name }} ({{ month_name }} {{ year }})</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <style>
+        :root {
+            --brand: #0F204C;
+            --accent: #E1251B;
+            --border: #DDE2EB;
+            --bg-light: #F8FAFC;
+        }
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            margin: 0;
+            padding: 24px;
+            color: #1E293B;
+            background: #F1F5F9;
+        }
+        .page-container {
+            max-width: 1300px;
+            margin: 0 auto;
+            background: #FFFFFF;
+            padding: 32px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.06);
+            border-radius: 8px;
+        }
+        .register-header {
+            text-align: center;
+            border-bottom: 2px solid var(--brand);
+            padding-bottom: 16px;
+            margin-bottom: 24px;
+        }
+        .institution-name {
+            font-size: 20px;
+            font-weight: 800;
+            color: var(--brand);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin: 0 0 4px 0;
+        }
+        .register-title {
+            font-size: 15px;
+            font-weight: 700;
+            color: var(--accent);
+            text-transform: uppercase;
+            margin: 0 0 12px 0;
+        }
+        .meta-strip {
+            display: flex;
+            justify-content: space-between;
+            font-size: 13px;
+            font-weight: 600;
+            color: #475569;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+        .actions-bar {
+            display: flex;
+            justify-content: flex-end;
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 16px;
+            font-size: 13px;
+            font-weight: 600;
+            border-radius: 6px;
+            text-decoration: none;
+            cursor: pointer;
+            border: 1px solid transparent;
+        }
+        .btn-print {
+            background: var(--brand);
+            color: white;
+        }
+        .btn-csv {
+            background: #0284C7;
+            color: white;
+        }
+        .btn-back {
+            background: #E2E8F0;
+            color: #334155;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 11px;
+            margin-bottom: 24px;
+        }
+        th, td {
+            border: 1px solid var(--border);
+            padding: 5px 4px;
+            text-align: center;
+        }
+        th {
+            background: var(--bg-light);
+            font-weight: 700;
+            color: var(--brand);
+        }
+        td.st-name {
+            text-align: left;
+            padding-left: 8px;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        .cell-p { font-weight: 700; color: #16A34A; }
+        .cell-a { font-weight: 700; color: #DC2626; background: #FEF2F2; }
+        .cell-od { font-weight: 700; color: #7C3AED; background: #F5F3FF; }
+        .cell-blank { color: #94A3B8; }
+        .pct-defaulter { color: #DC2626; font-weight: 700; }
+        .pct-eligible { color: #16A34A; font-weight: 700; }
+
+        .syllabus-section {
+            margin-top: 32px;
+            border-top: 2px dashed var(--border);
+            padding-top: 20px;
+        }
+        .syllabus-title {
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--brand);
+            text-transform: uppercase;
+            margin-bottom: 12px;
+        }
+        .signature-grid {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 60px;
+            padding-top: 20px;
+            border-top: 1px solid var(--border);
+        }
+        .sig-block {
+            text-align: center;
+            width: 200px;
+        }
+        .sig-line {
+            border-bottom: 1px solid #64748B;
+            margin-bottom: 8px;
+            height: 30px;
+        }
+        .sig-label {
+            font-size: 12px;
+            font-weight: 700;
+            color: #334155;
+        }
+
+        @media print {
+            body { background: white; padding: 0; }
+            .page-container { box-shadow: none; padding: 0; width: 100%; max-width: 100%; }
+            .actions-bar { display: none; }
+            @page {
+                size: A4 landscape;
+                margin: 10mm;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="page-container">
+        <!-- Actions Toolbar -->
+        <div class="actions-bar">
+            <a href="{{ url_for('teacher.mark_attendance', subject_id=subject.id) }}" class="btn btn-back">
+                <i class="fas fa-arrow-left"></i> Back to Console
+            </a>
+            <a href="{{ url_for('teacher.monthly_register', subject_id=subject.id, month=month, year=year, format='csv') }}" class="btn btn-csv">
+                <i class="fas fa-file-csv"></i> Download CSV
+            </a>
+            <button onclick="window.print()" class="btn btn-print">
+                <i class="fas fa-print"></i> Print Official Register
+            </button>
+        </div>
+
+        <!-- Institutional Header -->
+        <div class="register-header">
+            <div class="institution-name">GH Raisoni College of Engineering and Management</div>
+            <div class="register-title">CyberVidya Monthly Attendance & Syllabus Register</div>
+            <div class="meta-strip">
+                <div><strong>Subject:</strong> {{ subject.name }} ({{ subject.code or 'N/A' }})</div>
+                <div><strong>Class / Division:</strong> {{ subject.class_ref.full_name if subject.class_ref else 'General' }}</div>
+                <div><strong>Faculty:</strong> {{ current_user.name }}</div>
+                <div><strong>Month & Year:</strong> {{ month_name }} {{ year }}</div>
+            </div>
+        </div>
+
+        <!-- Attendance Table -->
+        <table>
+            <thead>
+                <tr>
+                    <th rowspan="2" style="width: 35px;">Roll</th>
+                    <th rowspan="2" style="width: 75px;">Reg No</th>
+                    <th rowspan="2" style="min-width: 150px;">Student Name</th>
+                    <th colspan="{{ days_range|length }}">Days of Month ({{ month_name }})</th>
+                    <th rowspan="2" style="width: 45px;">Total Present</th>
+                    <th rowspan="2" style="width: 45px;">Total Lectures</th>
+                    <th rowspan="2" style="width: 50px;">Attd %</th>
+                </tr>
+                <tr>
+                    {% for d in days_range %}
+                    <th style="width: 22px;">{{ d }}</th>
+                    {% endfor %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in student_summaries %}
+                {% set st = item.student %}
+                <tr>
+                    <td>{{ st.roll_number or '—' }}</td>
+                    <td style="font-family:'Share Tech Mono',monospace;">{{ st.student_id }}</td>
+                    <td class="st-name">{{ st.name }}</td>
+                    {% for d in days_range %}
+                        {% set status = item.days.get(d) %}
+                        {% if status == 'P' %}
+                            <td class="cell-p">P</td>
+                        {% elif status == 'OD' %}
+                            <td class="cell-od">OD</td>
+                        {% elif status == 'A' %}
+                            <td class="cell-a">A</td>
+                        {% else %}
+                            <td class="cell-blank">-</td>
+                        {% endif %}
+                    {% endfor %}
+                    <td style="font-weight: 700;">{{ item.present_count }}</td>
+                    <td>{{ total_conducted }}</td>
+                    <td class="{% if item.is_defaulter %}pct-defaulter{% else %}pct-eligible{% endif %}">
+                        {{ item.percentage }}%
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        <!-- Syllabus Coverage Ledger -->
+        <div class="syllabus-section">
+            <div class="syllabus-title"><i class="fas fa-book-open me-2"></i> Monthly Syllabus Coverage Register (CyberVidya Record)</div>
+            {% if syllabus_list %}
+            <table style="width: 100%;">
+                <thead>
+                    <tr>
+                        <th style="width: 120px;">Date</th>
+                        <th style="width: 160px;">Slot / Period</th>
+                        <th style="text-align: left; padding-left: 12px;">Curriculum Topic Covered</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for syl in syllabus_list %}
+                    <tr>
+                        <td><strong>{{ syl.date.strftime('%Y-%m-%d') }}</strong></td>
+                        <td>{{ syl.slot }}</td>
+                        <td style="text-align: left; padding-left: 12px;">{{ syl.topic }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p style="font-size: 12px; color: #64748B; font-style: italic;">No specific lecture topics recorded for this period.</p>
+            {% endif %}
+        </div>
+
+        <!-- Institutional Signature Blocks -->
+        <div class="signature-grid">
+            <div class="sig-block">
+                <div class="sig-line"></div>
+                <div class="sig-label">Subject Teacher</div>
+                <div style="font-size: 11px; color: #64748B;">{{ current_user.name }}</div>
+            </div>
+            <div class="sig-block">
+                <div class="sig-line"></div>
+                <div class="sig-label">Class Teacher</div>
+                <div style="font-size: 11px; color: #64748B;">Verification</div>
+            </div>
+            <div class="sig-block">
+                <div class="sig-line"></div>
+                <div class="sig-label">Head of Department (HOD)</div>
+                <div style="font-size: 11px; color: #64748B;">Authorized Seal</div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

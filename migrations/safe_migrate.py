@@ -230,7 +230,15 @@ def run_safe_migrations(app=None):
                 except Exception as ex:
                     print(f"  [Migration Index Notice] notifications index: {ex}")
 
-        print("  [Migration] Verified photo verification, notification & timetable indexes.")
+            if 'student_detention_statuses' in new_tables:
+                try:
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS idx_sds_dept_status ON student_detention_statuses (department_id, hod_status)"))
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS idx_sds_student_subject ON student_detention_statuses (student_id, subject_id)"))
+                    conn.commit()
+                except Exception as ex:
+                    print(f"  [Migration Index Notice] student_detention_statuses index: {ex}")
+
+        print("  [Migration] Verified photo verification, notification, timetable & detention indexes.")
         print("✅ Safe migrations completed successfully.")
 
 def rollback_photo_verification_migrations(app=None):
