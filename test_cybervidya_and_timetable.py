@@ -24,6 +24,13 @@ class TestCyberVidyaAndTimetable(unittest.TestCase):
         cls.app.config['TESTING'] = True
         cls.app.config['WTF_CSRF_ENABLED'] = False
 
+    @classmethod
+    def tearDownClass(cls):
+        """Dispose engine connection pool to prevent unclosed-database ResourceWarnings."""
+        from extensions import db
+        with cls.app.app_context():
+            db.engine.dispose()
+
     def setUp(self):
         self.client = self.app.test_client()
         self.ctx = self.app.app_context()

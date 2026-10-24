@@ -289,6 +289,20 @@ def validate_image_quality(img_or_path, is_training=False, existing_hashes=None)
                 issues.append(f'Face too small ({fw}x{fh}px, {face_area_pct:.1f}% of image). Please move closer to camera.')
                 badges.append('✗ Face Too Small')
 
+            # Liveness & Screen-Replay Artifact Detection
+            is_screen_spoof = False
+            if fw >= 60 and fh >= 60:
+                try:
+                    face_roi = gray[fy:fy+fh, fx:fx+fw]
+                    hist = cv2.calcHist([face_roi], [0], None, [256], [0, 256])
+                    clip_ratio = float((hist[0] + hist[255]) / max(1, face_roi.size))
+                    if clip_ratio > 0.40:
+                        is_screen_spoof = True
+                        issues.append('Potential screen replay or printed photo artifact detected (extreme pixel clipping).')
+                        badges.append('⚠️ Potential Screen Replay')
+                except Exception:
+                    pass
+
     # 5. Duplicate Detection via Average Hash
     is_duplicate = False
     img_hash = None
@@ -310,6 +324,7 @@ def validate_image_quality(img_or_path, is_training=False, existing_hashes=None)
             not is_blurry and
             not face_too_small and
             not is_duplicate and
+            not locals().get('is_screen_spoof', False) and
             30.0 <= mean_bright <= 235.0 and
             w >= 80 and h >= 80
         )
