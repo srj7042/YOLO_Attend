@@ -14,7 +14,9 @@
 ---
 
 ## 👤 Repository Owner & Maintainer
-- **Owner**: **Suraj Jaiswal** ([@srj7042](https://github.com/srj7042))
+- **Owners**:
+- **Suraj Jaiswal** ([@srj7042](https://github.com/srj7042))
+- **Sujal Kumars** ([@sujalkumar1029-gif](https://github.com/sujalkumar1029-gif))
 - **Repository**: [https://github.com/srj7042/YOLO_Attend.git](https://github.com/srj7042/YOLO_Attend.git)
 
 ---
@@ -255,16 +257,6 @@ Run the accuracy diagnostic script to test quality scoring, unsharp blur sharpen
 ```bash
 python test_accuracy.py path/to/classroom_photo.jpg
 ```
-
----
-
-## 🧑‍💻 Author & Owner
-
-**Suraj Jaiswal** (`srj7042`)  
-**Sujal Kumar** (`sujalkumar1029-gif`)
-GitHub: [@srj7042](https://github.com/srj7042)  
-Repository: [srj7042/YOLO_Attend](https://github.com/srj7042/YOLO_Attend)
-
 ---
 
 ## 📄 License
