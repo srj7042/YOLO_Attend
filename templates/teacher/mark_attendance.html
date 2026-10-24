@@ -41,6 +41,9 @@
 .status-pill.PRESENT { background: rgba(45, 168, 79, 0.1); color: #2DA84F; }
 .status-pill.ABSENT { background: rgba(230, 57, 70, 0.1); color: #E63946; }
 .status-pill.NOT-MARKED { background: rgba(0,0,0,0.05); color: var(--t2); }
+.status-pill.APPROVED { background: rgba(124, 58, 237, 0.15); color: #8b5cf6; border: 1px solid rgba(124, 58, 237, 0.35); }
+
+.stat-pill.appr { background: rgba(124, 58, 237, 0.12); color: #8b5cf6; }
 
 .confidence-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
 .dot-high { background: #2DA84F; box-shadow: 0 0 8px #2DA84F; }
@@ -48,6 +51,15 @@
 
 .toggle-btn { background: var(--b1); border: 1px solid var(--b0); color: var(--t1); padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 700; cursor: pointer; }
 .toggle-btn:hover { background: var(--b2); color: var(--t0); }
+
+.approve-btn { background: rgba(124, 58, 237, 0.1); border: 1px solid rgba(124, 58, 237, 0.3); color: #8b5cf6; padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; transition: all 0.2s; }
+.approve-btn:hover { background: rgba(124, 58, 237, 0.22); color: #7c3aed; border-color: #8b5cf6; transform: translateY(-1px); }
+
+.remark-badge { display: inline-flex; align-items: center; gap: 6px; background: rgba(124, 58, 237, 0.08); border: 1px dashed rgba(124, 58, 237, 0.4); padding: 3px 8px; border-radius: 6px; font-size: 11px; color: var(--t0); max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.remark-badge:hover { background: rgba(124, 58, 237, 0.16); }
+
+.quick-chip { background: var(--bg2); border: 1px solid var(--b0); padding: 5px 12px; border-radius: 20px; font-size: 12px; font-weight: 600; cursor: pointer; color: var(--t1); transition: all 0.2s; user-select: none; }
+.quick-chip:hover { background: rgba(124, 58, 237, 0.15); border-color: #8b5cf6; color: #8b5cf6; }
 
 /* Filters Bar */
 .filters-bar { background: var(--glass); border: 1px solid var(--b0); border-radius: 16px; padding: 16px 24px; margin-bottom: 30px; display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
@@ -199,8 +211,9 @@
         <div class="roster-header">
             <div style="font-weight:800; font-size:14px; color:var(--t0);">CLASS ROSTER <span style="font-weight:400; color:var(--t2);">— {{ subject.class_ref.full_name if subject else '' }}</span></div>
             <div class="roster-stats">
-                <div class="stat-pill pres"><i class="fas fa-check-circle"></i> <span id="presCount">0</span></div>
-                <div class="stat-pill abs"><i class="fas fa-times-circle"></i> <span id="absCount">0</span></div>
+                <div class="stat-pill pres" title="Present (including Approved)"><i class="fas fa-check-circle"></i> <span id="presCount">0</span></div>
+                <div class="stat-pill abs" title="Absent"><i class="fas fa-times-circle"></i> <span id="absCount">0</span></div>
+                <div class="stat-pill appr" title="Approved (OD / Hackathon)"><i class="fas fa-award"></i> <span id="apprCount">0</span></div>
             </div>
         </div>
 
@@ -305,13 +318,14 @@
                         <th>Face P.</th>
                         <th>Status</th>
                         <th>Method</th>
+                        <th>Remark / Reason</th>
                         <th>Action</th>
                     </tr>
                 </thead>
                 <tbody id="rosterBody">
                     {% if subject and student_data %}
                         {% for st in student_data %}
-                        <tr>
+                        <tr id="row-{{ st.obj.id }}">
                             <td>
                                 <div class="st-info">
                                     <div class="st-avatar">{{ st.obj.name[:1] }}</div>
@@ -329,23 +343,38 @@
                                 {% endif %}
                             </td>
                             <td>
-                                <div class="status-pill {{ 'PRESENT' if st.is_present else ('ABSENT' if st.method else 'NOT-MARKED') }}" 
+                                <div class="status-pill {{ 'APPROVED' if (st.method == 'approved' or st.remark) else ('PRESENT' if st.is_present else ('ABSENT' if st.method else 'NOT-MARKED')) }}" 
                                      id="pill-{{ st.obj.id }}" 
                                      onclick="toggleStatus({{ st.obj.id }})">
-                                    {{ 'PRESENT' if st.is_present else ('ABSENT' if st.method else 'NOT MARKED') }}
+                                    {{ 'APPROVED (OD)' if (st.method == 'approved' or st.remark) else ('PRESENT' if st.is_present else ('ABSENT' if st.method else 'NOT MARKED')) }}
                                 </div>
                             </td>
                             <td style="font-size:11px; font-weight:700; color:var(--t2);" id="method-{{ st.obj.id }}">
-                                {{ st.method.upper() if st.method else '-' }}
+                                {{ 'APPROVED' if (st.method == 'approved' or st.remark) else (st.method.upper() if st.method else '-') }}
+                            </td>
+                            <td id="remark-cell-{{ st.obj.id }}">
+                                {% if st.remark %}
+                                    <div class="remark-badge" id="remark-text-{{ st.obj.id }}" title="{{ st.remark|e }}" onclick="openApproveModal({{ st.obj.id }}, '{{ st.obj.name|e }}', '{{ st.obj.student_id|e }}', '{{ st.remark|default('', true)|e }}')">
+                                        <i class="fas fa-comment-dots" style="color:#8b5cf6;"></i>
+                                        <span>{{ st.remark }}</span>
+                                    </div>
+                                {% else %}
+                                    <span id="remark-text-{{ st.obj.id }}" style="color:var(--t2); font-size:11px;">-</span>
+                                {% endif %}
                             </td>
                             <td>
-                                <button class="toggle-btn" onclick="toggleStatus({{ st.obj.id }})" {% if is_finalized %}disabled style="opacity:0.3; cursor:not-allowed;"{% endif %}>Toggle</button>
+                                <div style="display:flex; gap:6px; align-items:center;">
+                                    <button class="toggle-btn" onclick="toggleStatus({{ st.obj.id }})" {% if is_finalized %}disabled style="opacity:0.3; cursor:not-allowed;"{% endif %}>Toggle</button>
+                                    <button id="approve-btn-{{ st.obj.id }}" class="approve-btn" data-remark="{{ st.remark|default('', true)|e }}" onclick="openApproveModal({{ st.obj.id }}, '{{ st.obj.name|e }}', '{{ st.obj.student_id|e }}', this.getAttribute('data-remark'))" {% if is_finalized %}disabled style="opacity:0.3; cursor:not-allowed;"{% endif %} title="Approve attendance for Hackathon, OD, or Special Reason with Comment">
+                                        <i class="fas fa-award"></i> Approve (OD)
+                                    </button>
+                                </div>
                             </td>
                         </tr>
                         {% endfor %}
                     {% else %}
                         <tr>
-                            <td colspan="5" style="text-align:center; padding:100px 40px; color:var(--t2);">
+                            <td colspan="6" style="text-align:center; padding:100px 40px; color:var(--t2);">
                                 <i class="fas fa-users" style="font-size:40px; display:block; margin-bottom:12px; opacity:0.2;"></i>
                                 Select a subject to load students and begin marking.
                             </td>
@@ -429,9 +458,10 @@ async function finalizeSession() {
 async function toggleStatus(sid) {
     const pill = document.getElementById('pill-' + sid);
     const method = document.getElementById('method-' + sid);
-    const dot = document.getElementById('dot-' + sid);
+    const remarkCell = document.getElementById('remark-cell-' + sid);
+    const approveBtn = document.getElementById('approve-btn-' + sid);
     
-    const isPresent = pill.classList.contains('PRESENT');
+    const isPresent = pill.classList.contains('PRESENT') || pill.classList.contains('APPROVED');
     const newStatus = isPresent ? 'absent' : 'present';
     const subId = document.getElementById('subjectFilter').value;
     const date = document.getElementById('dateFilter').value;
@@ -446,7 +476,9 @@ async function toggleStatus(sid) {
                 student_id: sid,
                 subject_id: subId,
                 date: date,
-                status: newStatus
+                status: newStatus,
+                method: 'manual',
+                remark: null
             })
         });
         const data = await res.json();
@@ -454,19 +486,26 @@ async function toggleStatus(sid) {
             pill.className = 'status-pill ' + newStatus.toUpperCase();
             pill.innerText = newStatus.toUpperCase();
             if(method) method.innerText = 'MANUAL';
-            // Update stats
+            if(remarkCell) remarkCell.innerHTML = `<span id="remark-text-${sid}" style="color:var(--t2); font-size:11px;">-</span>`;
+            if(approveBtn) approveBtn.setAttribute('data-remark', '');
             updateStats();
+        } else {
+            alert(data.error || 'Failed to update attendance');
         }
     } catch(err) { alert('Failed to update attendance'); }
 }
 
 function updateStats() {
-    const presents = document.querySelectorAll('.status-pill.PRESENT').length;
+    const directPresents = document.querySelectorAll('.status-pill.PRESENT').length;
+    const approveds = document.querySelectorAll('.status-pill.APPROVED').length;
+    const totalPresents = directPresents + approveds;
     const absents = document.querySelectorAll('.status-pill.ABSENT').length;
     const presEl = document.getElementById('presCount');
     const absEl = document.getElementById('absCount');
-    if(presEl) presEl.innerText = presents;
+    const apprEl = document.getElementById('apprCount');
+    if(presEl) presEl.innerText = totalPresents;
     if(absEl) absEl.innerText = absents;
+    if(apprEl) apprEl.innerText = approveds;
 }
 
 function exportData(type) {
@@ -585,5 +624,237 @@ if(dropZone) {
 
 // Initial stat update
 window.onload = updateStats;
+
+let currentApproveStudentId = null;
+
+function openApproveModal(sid, studentName, studentId, currentRemark) {
+    currentApproveStudentId = sid;
+    document.getElementById('approveStudentName').innerText = studentName;
+    document.getElementById('approveStudentId').innerText = 'ID: ' + studentId;
+    document.getElementById('approveComment').value = currentRemark || '';
+    
+    const clearBtn = document.getElementById('clearApprovalBtn');
+    if (currentRemark && currentRemark.trim()) {
+        clearBtn.style.display = 'inline-flex';
+    } else {
+        clearBtn.style.display = 'none';
+    }
+    
+    const modal = document.getElementById('modalApproveAttendance');
+    modal.style.display = 'flex';
+}
+
+function closeApproveModal() {
+    const modal = document.getElementById('modalApproveAttendance');
+    modal.style.display = 'none';
+    currentApproveStudentId = null;
+}
+
+function setQuickReason(text) {
+    const textarea = document.getElementById('approveComment');
+    textarea.value = text;
+    textarea.focus();
+}
+
+async function submitApprovedAttendance() {
+    if (!currentApproveStudentId) return;
+    const comment = document.getElementById('approveComment').value.trim();
+    if (!comment) {
+        alert('Please provide a comment/reason for approving attendance (e.g. In hackathon and all).');
+        document.getElementById('approveComment').focus();
+        return;
+    }
+
+    const subId = document.getElementById('subjectFilter').value;
+    const date = document.getElementById('dateFilter').value;
+    if (!subId) { alert('Please select a subject first!'); return; }
+
+    const submitBtn = document.getElementById('submitApproveBtn');
+    const originalText = submitBtn.innerHTML;
+    submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Approving...';
+    submitBtn.disabled = true;
+
+    try {
+        const res = await fetch('/teacher/api/mark-attendance-manual', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+                student_id: currentApproveStudentId,
+                subject_id: subId,
+                date: date,
+                status: 'present',
+                method: 'approved',
+                remark: comment
+            })
+        });
+        const data = await res.json();
+        if (data.success) {
+            const sid = currentApproveStudentId;
+            const pill = document.getElementById('pill-' + sid);
+            const method = document.getElementById('method-' + sid);
+            const remarkCell = document.getElementById('remark-cell-' + sid);
+            const approveBtn = document.getElementById('approve-btn-' + sid);
+
+            if (pill) {
+                pill.className = 'status-pill APPROVED';
+                pill.innerText = 'APPROVED (OD)';
+            }
+            if (method) {
+                method.innerText = 'APPROVED';
+            }
+            if (remarkCell) {
+                const escaped = comment.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+                const stName = document.getElementById('approveStudentName').innerText;
+                const stId = document.getElementById('approveStudentId').innerText.replace('ID: ', '');
+                remarkCell.innerHTML = `
+                    <div class="remark-badge" id="remark-text-${sid}" title="${escaped}" onclick="openApproveModal(${sid}, '${stName.replace(/'/g, "\\'")}', '${stId.replace(/'/g, "\\'")}', '${escaped.replace(/'/g, "\\'")}')">
+                        <i class="fas fa-comment-dots" style="color:#8b5cf6;"></i>
+                        <span>${escaped}</span>
+                    </div>
+                `;
+            }
+            if (approveBtn) {
+                approveBtn.setAttribute('data-remark', comment);
+            }
+
+            updateStats();
+            closeApproveModal();
+        } else {
+            alert(data.error || 'Failed to approve attendance.');
+        }
+    } catch (err) {
+        console.error(err);
+        alert('An error occurred while approving attendance.');
+    } finally {
+        submitBtn.innerHTML = originalText;
+        submitBtn.disabled = false;
+    }
+}
+
+async function clearApprovedAttendance() {
+    if (!currentApproveStudentId) return;
+    if (!confirm('Are you sure you want to clear this approval? The student will be marked absent.')) return;
+
+    const subId = document.getElementById('subjectFilter').value;
+    const date = document.getElementById('dateFilter').value;
+    if (!subId) { alert('Please select a subject first!'); return; }
+
+    const clearBtn = document.getElementById('clearApprovalBtn');
+    clearBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Clearing...';
+    clearBtn.disabled = true;
+
+    try {
+        const res = await fetch('/teacher/api/mark-attendance-manual', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+                student_id: currentApproveStudentId,
+                subject_id: subId,
+                date: date,
+                status: 'absent',
+                method: 'manual',
+                remark: null
+            })
+        });
+        const data = await res.json();
+        if (data.success) {
+            const sid = currentApproveStudentId;
+            const pill = document.getElementById('pill-' + sid);
+            const method = document.getElementById('method-' + sid);
+            const remarkCell = document.getElementById('remark-cell-' + sid);
+            const approveBtn = document.getElementById('approve-btn-' + sid);
+
+            if (pill) {
+                pill.className = 'status-pill ABSENT';
+                pill.innerText = 'ABSENT';
+            }
+            if (method) {
+                method.innerText = 'MANUAL';
+            }
+            if (remarkCell) {
+                remarkCell.innerHTML = `<span id="remark-text-${sid}" style="color:var(--t2); font-size:11px;">-</span>`;
+            }
+            if (approveBtn) {
+                approveBtn.setAttribute('data-remark', '');
+            }
+
+            updateStats();
+            closeApproveModal();
+        } else {
+            alert(data.error || 'Failed to clear approval.');
+        }
+    } catch (err) {
+        console.error(err);
+        alert('An error occurred while clearing approval.');
+    } finally {
+        clearBtn.innerHTML = '<i class="fas fa-trash-alt"></i> Clear Approval';
+        clearBtn.disabled = false;
+    }
+}
 </script>
+
+<!-- Approve Attendance (OD / Hackathon / Special Reason) Modal -->
+<div id="modalApproveAttendance" style="display:none; position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(12,15,26,0.7); backdrop-filter:blur(8px); z-index:9999; align-items:center; justify-content:center;">
+    <div style="background:var(--bg1); border:1px solid var(--b0); border-radius:20px; padding:28px; max-width:480px; width:92%; box-shadow:0 24px 60px rgba(0,0,0,0.35); text-align:left;">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:16px;">
+            <div style="display:flex; align-items:center; gap:12px;">
+                <div style="width:42px; height:42px; border-radius:12px; background:rgba(124, 58, 237, 0.15); display:flex; align-items:center; justify-content:center; color:#8b5cf6; font-size:20px;">
+                    <i class="fas fa-award"></i>
+                </div>
+                <div>
+                    <div style="font-family:var(--font-heading); font-size:17px; font-weight:800; color:var(--t0);">Approve Attendance</div>
+                    <div style="font-size:12px; color:var(--t2);">Mark On Duty (OD) / Hackathon attendance with comment</div>
+                </div>
+            </div>
+            <button type="button" onclick="closeApproveModal()" style="background:transparent; border:none; color:var(--t2); font-size:18px; cursor:pointer; padding:4px;" title="Close">
+                <i class="fas fa-times"></i>
+            </button>
+        </div>
+
+        <div style="background:var(--bg2); border:1px solid var(--b0); border-radius:12px; padding:12px 16px; margin-bottom:16px; display:flex; align-items:center; justify-content:space-between;">
+            <div>
+                <div style="font-weight:700; color:var(--t0); font-size:14px;" id="approveStudentName">Student Name</div>
+                <div style="font-size:11px; color:var(--t2);" id="approveStudentId">ID: ---</div>
+            </div>
+            <span style="background:rgba(124, 58, 237, 0.12); color:#8b5cf6; font-size:11px; font-weight:700; padding:4px 10px; border-radius:20px; border:1px solid rgba(124,58,237,0.25);">
+                Subject Teacher Action
+            </span>
+        </div>
+
+        <div style="margin-bottom:14px;">
+            <label style="font-size:11px; font-weight:700; text-transform:uppercase; color:var(--t2); letter-spacing:0.5px; display:block; margin-bottom:8px;">
+                Quick Reason Tags:
+            </label>
+            <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                <span class="quick-chip" onclick="setQuickReason('Attending Hackathon')">🏆 Hackathon</span>
+                <span class="quick-chip" onclick="setQuickReason('Inter-College Sports Competition')">⚽ Sports Event</span>
+                <span class="quick-chip" onclick="setQuickReason('Technical Fest / Workshop')">💻 Tech Fest</span>
+                <span class="quick-chip" onclick="setQuickReason('Medical Leave (Approved)')">🏥 Medical</span>
+                <span class="quick-chip" onclick="setQuickReason('Official College Duty (OD)')">📋 Official Duty (OD)</span>
+            </div>
+        </div>
+
+        <div style="margin-bottom:20px;">
+            <label for="approveComment" style="font-size:11px; font-weight:700; text-transform:uppercase; color:var(--t2); letter-spacing:0.5px; display:block; margin-bottom:6px;">
+                Approval Comment / Remarks <span style="color:var(--red);">*</span>:
+            </label>
+            <textarea id="approveComment" rows="3" style="width:100%; border-radius:10px; border:1px solid var(--b0); background:var(--bg0); color:var(--t0); padding:10px 12px; font-size:13px; font-family:inherit; resize:vertical; outline:none; box-sizing:border-box;" placeholder="e.g. In hackathon and all, representing college in national finals"></textarea>
+            <div style="font-size:11px; color:var(--t2); margin-top:4px;">
+                This comment will be permanently recorded with the attendance session and shown on the student's dashboard.
+            </div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+            <button type="button" id="clearApprovalBtn" onclick="clearApprovedAttendance()" style="display:none; color:var(--red); border:1px solid rgba(230,57,70,0.3); background:rgba(230,57,70,0.08); border-radius:8px; padding:8px 14px; font-weight:700; font-size:12px; cursor:pointer;">
+                <i class="fas fa-trash-alt"></i> Clear Approval
+            </button>
+            <div style="display:flex; gap:10px; margin-left:auto;">
+                <button type="button" class="btn bs" onclick="closeApproveModal()" style="padding:8px 16px; border-radius:8px; font-size:12px; font-weight:700;">Cancel</button>
+                <button type="button" id="submitApproveBtn" onclick="submitApprovedAttendance()" style="background:linear-gradient(135deg, #7c3aed, #6366f1); border:none; color:white; padding:8px 18px; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer; display:flex; align-items:center; gap:6px;">
+                    <i class="fas fa-check"></i> Approve Attendance
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
 {% endblock %}

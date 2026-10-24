@@ -7,7 +7,7 @@ dynamic metrics derivation, and server-side parameterized student searching.
 from extensions import db
 from models import (
     Department, Class, Subject, Student, User, AttendanceRecord,
-    ApprovalRequest, PendingStudent, AuditLog,
+    ApprovalRequest, PendingStudent, AuditLog, Notification,
     ClassTeacherAssignment, SubjectTeacherAssignment
 )
 from datetime import datetime
@@ -315,6 +315,16 @@ def assign_class_teacher_transaction(class_id, teacher_id, user, academic_year=N
             description=desc
         )
         db.session.add(log)
+
+        # Notify the assigned faculty member of their Class Teacher appointment
+        notif = Notification(
+            user_id=teacher.id,
+            title="Class Teacher Appointment",
+            message=f"You have been appointed as Class Teacher for {cls.full_name} by HOD {user.name}. You are now empowered to allot subject-wise faculty to this class.",
+            category="success",
+            link_url=f"/teacher/class-allotments/{cls.id}"
+        )
+        db.session.add(notif)
         db.session.commit()
 
         msg = f"Successfully assigned {teacher.name} as Class Teacher for {cls.full_name}."
@@ -543,3 +553,182 @@ def search_students_scoped(dept_id, query_str=None, academic_year=None, class_id
     total_count = q.count()
     pagination = q.paginate(page=page, per_page=per_page, error_out=False)
     return pagination, total_count
+
+
+# =====================================================================
+# CLASS TEACHER SUBJECT FACULTY ALLOTMENT SERVICE
+# =====================================================================
+
+def assign_subject_faculty_by_class_teacher(subject_id, teacher_id, class_teacher_user, academic_year=None):
+    """
+    Enforces Class Teacher authority to allot subject-wise faculty to their designated class.
+    Validates that class_teacher_user is the active Class Teacher for subject.class_id (or admin).
+    Deactivates prior active assignment for the subject in that class, assigns the new faculty,
+    records an audit log, and notifies the allotted faculty member.
+    """
+    subject = Subject.query.get(subject_id)
+    if not subject:
+        return False, "Target subject was not found."
+
+    cls = subject.class_ref
+    if not cls:
+        return False, "Subject is not associated with any valid class."
+
+    # Authorization check: must be active Class Teacher for this class (or admin/hod)
+    is_authorized = False
+    if class_teacher_user.role in ('admin', 'hod'):
+        is_authorized = True
+    else:
+        active_cta = ClassTeacherAssignment.query.filter_by(
+            class_id=cls.id,
+            teacher_id=class_teacher_user.id,
+            is_active=True
+        ).first()
+        if active_cta:
+            is_authorized = True
+
+    if not is_authorized:
+        return False, f"Unauthorized: Only the designated Class Teacher for {cls.full_name} can allot faculty to its subjects."
+
+    target_teacher = User.query.get(teacher_id)
+    if not target_teacher or target_teacher.role != 'teacher':
+        return False, "Selected faculty member is invalid or does not have teacher role."
+
+    if not target_teacher.is_active_account:
+        return False, f"Cannot allot {target_teacher.name}: Faculty account is currently inactive."
+
+    # Check if target_teacher is already actively assigned to this subject
+    existing_same = SubjectTeacherAssignment.query.filter_by(
+        subject_id=subject.id,
+        teacher_id=target_teacher.id,
+        class_id=cls.id,
+        is_active=True
+    ).first()
+    if existing_same:
+        return False, f"{target_teacher.name} is already actively allotted to teach {subject.name} for {cls.full_name}."
+
+    year_str = academic_year or (str(cls.year) if cls.year else '1')
+    prev_teacher_name = None
+
+    try:
+        # Deactivate prior active assignments for this subject
+        prior_assignments = SubjectTeacherAssignment.query.filter_by(
+            subject_id=subject.id,
+            class_id=cls.id,
+            is_active=True
+        ).all()
+        for pa in prior_assignments:
+            prev_teacher_name = pa.teacher.name if pa.teacher else f"Faculty ID {pa.teacher_id}"
+            pa.is_active = False
+            pa.ended_at = datetime.utcnow()
+
+        new_assignment = SubjectTeacherAssignment(
+            subject_id=subject.id,
+            teacher_id=target_teacher.id,
+            class_id=cls.id,
+            academic_year=year_str,
+            is_active=True,
+            assigned_at=datetime.utcnow(),
+            assigned_by_id=class_teacher_user.id
+        )
+        db.session.add(new_assignment)
+
+        # Synchronize subject.teacher_id
+        subject.teacher_id = target_teacher.id
+
+        # Audit log
+        desc = (
+            f"Class Teacher {class_teacher_user.name} reallotted {subject.name} ({subject.code or 'N/A'}) for {cls.full_name} from {prev_teacher_name} to {target_teacher.name} ({target_teacher.employee_id or 'N/A'})."
+            if prev_teacher_name else
+            f"Class Teacher {class_teacher_user.name} allotted {target_teacher.name} ({target_teacher.employee_id or 'N/A'}) to teach {subject.name} ({subject.code or 'N/A'}) for {cls.full_name}."
+        )
+        log = AuditLog(
+            user_id=class_teacher_user.id,
+            username=class_teacher_user.username,
+            action='class_teacher_allot_faculty',
+            description=desc
+        )
+        db.session.add(log)
+
+        # In-app notification for the newly allotted faculty
+        notif = Notification(
+            user_id=target_teacher.id,
+            title="Subject Teaching Allotment",
+            message=f"You have been allotted to teach {subject.name} for {cls.full_name} by Class Teacher {class_teacher_user.name}.",
+            category="info",
+            link_url=f"/teacher/classes/{subject.id}"
+        )
+        db.session.add(notif)
+
+        db.session.commit()
+
+        msg = f"Successfully allotted {target_teacher.name} to teach {subject.name} for {cls.full_name}."
+        if prev_teacher_name:
+            msg += f" (Replaced prior assignment for {prev_teacher_name})."
+        return True, msg
+
+    except Exception as e:
+        db.session.rollback()
+        return False, f"Database transaction failed: {str(e)}"
+
+
+def deactivate_subject_faculty_by_class_teacher(assignment_id, class_teacher_user):
+    """
+    Allows a designated Class Teacher to deactivate a subject faculty allotment for their class.
+    """
+    assignment = SubjectTeacherAssignment.query.get(assignment_id)
+    if not assignment:
+        return False, "Subject allotment record not found."
+
+    cls = assignment.class_ref
+    if not cls:
+        return False, "Associated class not found."
+
+    # Authorization check
+    is_authorized = False
+    if class_teacher_user.role in ('admin', 'hod'):
+        is_authorized = True
+    else:
+        active_cta = ClassTeacherAssignment.query.filter_by(
+            class_id=cls.id,
+            teacher_id=class_teacher_user.id,
+            is_active=True
+        ).first()
+        if active_cta:
+            is_authorized = True
+
+    if not is_authorized:
+        return False, f"Unauthorized: You are not the active Class Teacher for {cls.full_name}."
+
+    if not assignment.is_active:
+        return True, "Allotment is already deactivated."
+
+    try:
+        assignment.is_active = False
+        assignment.ended_at = datetime.utcnow()
+
+        # Update subject.teacher_id if matching
+        if assignment.subject and assignment.subject.teacher_id == assignment.teacher_id:
+            other_active = SubjectTeacherAssignment.query.filter_by(
+                subject_id=assignment.subject_id,
+                class_id=cls.id,
+                is_active=True
+            ).first()
+            assignment.subject.teacher_id = other_active.teacher_id if other_active else None
+
+        teacher_name = assignment.teacher.name if assignment.teacher else 'Faculty'
+        subj_name = assignment.subject.name if assignment.subject else 'Subject'
+
+        log = AuditLog(
+            user_id=class_teacher_user.id,
+            username=class_teacher_user.username,
+            action='class_teacher_deactivate_faculty',
+            description=f"Class Teacher {class_teacher_user.name} removed allotment of {teacher_name} for {subj_name} in {cls.full_name}."
+        )
+        db.session.add(log)
+        db.session.commit()
+        return True, f"Deactivated allotment of {teacher_name} for {subj_name}."
+
+    except Exception as e:
+        db.session.rollback()
+        return False, f"Database transaction failed: {str(e)}"

@@ -187,12 +187,28 @@
           </td>
           <td>{{ h.teacher_name }}</td>
           <td>
+            {% if h.remark or h.method == 'approved' %}
+            <span style="font-size:11px; padding:3px 8px; border-radius:6px; background:rgba(124, 58, 237, 0.12); color:#8b5cf6; border:1px solid rgba(124, 58, 237, 0.3); font-family:var(--font-mono); font-weight:700; display:inline-flex; align-items:center; gap:4px;">
+              <i class="fas fa-award"></i> APPROVED
+            </span>
+            {% else %}
             <span style="font-size:11px; padding:2px 8px; border-radius:4px; background:var(--glass); border:1px solid var(--b0); font-family:var(--font-mono);">
               {{ h.method|upper }}
             </span>
+            {% endif %}
           </td>
           <td>
-            {% if h.status == 'present' %}
+            {% if h.remark or h.method == 'approved' %}
+            <span class="badge" style="background:rgba(124, 58, 237, 0.15); color:#8b5cf6; border:1px solid rgba(124, 58, 237, 0.35); font-weight:700;">
+              <i class="fas fa-award"></i> Approved (OD)
+            </span>
+            {% if h.remark %}
+            <div style="font-size:11px; color:var(--t2); margin-top:4px; display:flex; align-items:flex-start; gap:5px; max-width:240px; line-height:1.3;">
+              <i class="fas fa-comment-dots" style="color:#8b5cf6; margin-top:2px;"></i>
+              <span style="word-break:break-word; font-weight:500;">{{ h.remark }}</span>
+            </div>
+            {% endif %}
+            {% elif h.status == 'present' %}
             <span class="badge bag"><i class="fas fa-check"></i> Present</span>
             {% else %}
             <span class="badge bar"><i class="fas fa-xmark"></i> Absent</span>

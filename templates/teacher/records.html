@@ -53,6 +53,11 @@
                         <td>
                             <span style="color:var(--green); font-weight:700;">{{ s.present_count }}</span>
                             <span style="color:var(--t2); font-size:11px;">/ {{ s.total_count }}</span>
+                            {% if s.approved_count and s.approved_count > 0 %}
+                            <span style="background:rgba(124, 58, 237, 0.12); color:#8b5cf6; font-size:10px; font-weight:700; padding:1px 6px; border-radius:10px; margin-left:4px;" title="{{ s.approved_count }} student(s) approved On Duty (OD)">
+                                <i class="fas fa-award"></i> {{ s.approved_count }} OD
+                            </span>
+                            {% endif %}
                         </td>
                         <td>
                             <button class="btn btn-sm" onclick="deleteSession({{ s.subject_id }}, '{{ s.date }}', '{{ s.time_slot }}')" style="color:var(--red); padding:4px 8px; background:rgba(230,57,70,0.1);">

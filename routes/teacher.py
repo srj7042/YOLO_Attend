@@ -3,16 +3,22 @@ from flask_login import login_required, current_user
 from functools import wraps
 from models import (
     User, Class, Subject, Student, StudentTrainingImage, AttendanceRecord,
-    ApprovalRequest, Department, ClassTeacherAssignment, PhotoVerificationRequest,
-    StudentPhotoSubmissionImage, PhotoReviewHistory, Notification, AuditLog
+    ApprovalRequest, Department, ClassTeacherAssignment, SubjectTeacherAssignment,
+    PhotoVerificationRequest, StudentPhotoSubmissionImage, PhotoReviewHistory,
+    Notification, AuditLog
 )
 from extensions import db
 from datetime import datetime, date, timedelta
+from sqlalchemy import or_, func
 import csv, io, json, os, pandas as pd
 from werkzeug.utils import secure_filename
 from config import Config
 from utils.image_utils import save_and_optimize_student_photo, is_allowed_image, get_or_create_thumbnail
 from utils.job_manager import attendance_jobs
+from utils.hod_service import (
+    assign_subject_faculty_by_class_teacher,
+    deactivate_subject_faculty_by_class_teacher
+)
 
 teacher_bp = Blueprint('teacher', __name__)
 
@@ -26,6 +32,8 @@ def teacher_required(f):
     return decorated
 
 def get_approved_reqs():
+    if not hasattr(current_user, 'id') or not current_user.id:
+        return []
     return ApprovalRequest.query.filter_by(teacher_id=current_user.id, status='approved').all()
 
 def get_teacher_subjects():
@@ -35,17 +43,23 @@ def get_teacher_subjects():
     
     # 1. Direct assignments in Subject table
     assigned_subjects = Subject.query.filter_by(teacher_id=current_user.id).all() if hasattr(current_user, 'id') else []
+
+    # 2. Modern SubjectTeacherAssignment active records (allotted by Class Teacher or HOD)
+    active_sta = SubjectTeacherAssignment.query.filter_by(teacher_id=current_user.id, is_active=True).all() if hasattr(current_user, 'id') else []
+    sta_subjects = [a.subject for a in active_sta if a.subject]
     
-    # 2. Approved requests
+    # 3. Approved requests
     approved_req_subjects = [Subject.query.get(sid) for sid in req_subject_ids if Subject.query.get(sid)]
     
     subj_dict = {}
     for s in assigned_subjects:
         if s: subj_dict[s.id] = s
+    for s in sta_subjects:
+        if s: subj_dict[s.id] = s
     for s in approved_req_subjects:
         if s: subj_dict[s.id] = s
         
-    # 3. Fallback: Check department if no subjects assigned/approved
+    # 4. Fallback: Check department if no subjects assigned/approved
     if not subj_dict and getattr(current_user, 'department', None):
         dept = Department.query.filter(Department.name.ilike(f"%{current_user.department}%")).first()
         if dept:
@@ -56,7 +70,7 @@ def get_teacher_subjects():
                 for s in dept_subjs:
                     subj_dict[s.id] = s
 
-    # 4. Ultimate fallback: Return all subjects if still empty so teacher can select any subject
+    # 5. Ultimate fallback: Return all subjects if still empty so teacher can select any subject
     if not subj_dict:
         all_subjs = Subject.query.all()
         for s in all_subjs:
@@ -75,8 +89,10 @@ def dashboard():
     subject_ids = [r.subject_id for r in approved_requests]
     # Also add subjects directly assigned to the teacher in the Subject table
     assigned_subject_ids = [s.id for s in current_user.subjects]
+    # Also add subjects allotted via SubjectTeacherAssignment (by Class Teacher or HOD)
+    sta_subject_ids = [a.subject_id for a in SubjectTeacherAssignment.query.filter_by(teacher_id=current_user.id, is_active=True).all()]
     
-    all_subject_ids = list(set(subject_ids + assigned_subject_ids))
+    all_subject_ids = list(set(subject_ids + assigned_subject_ids + sta_subject_ids))
     subjects = Subject.query.filter(Subject.id.in_(all_subject_ids or [0])).all()
     
     from datetime import timedelta
@@ -159,7 +175,8 @@ def classes(subject_id=None):
     approved_requests = get_approved_reqs()
     subject_ids = [r.subject_id for r in approved_requests]
     assigned_subject_ids = [s.id for s in current_user.subjects]
-    all_subject_ids = list(set(subject_ids + assigned_subject_ids))
+    sta_subject_ids = [a.subject_id for a in SubjectTeacherAssignment.query.filter_by(teacher_id=current_user.id, is_active=True).all()]
+    all_subject_ids = list(set(subject_ids + assigned_subject_ids + sta_subject_ids))
     subjects = Subject.query.filter(Subject.id.in_(all_subject_ids or [0])).all()
 
     if not subject_id and subjects:
@@ -599,6 +616,7 @@ def mark_attendance():
                     'is_present': is_pres,
                     'confidence': conf,
                     'method': rec.method if rec else None,
+                    'remark': rec.remark if rec else None,
                     'is_finalized': is_finalized
                 })
 
@@ -688,6 +706,9 @@ def mark_attendance():
             existing = AttendanceRecord.query.filter_by(student_id=s.id, subject_id=subject_id, date=att_date_obj).first()
             
             if existing:
+                # Do not overwrite manual approval / OD attendance if marked present with a remark
+                if existing.is_manual_override and existing.remark and existing.status == 'present':
+                    continue
                 existing.status = res['status']
                 existing.ai_confidence = res.get('confidence', 0.0)
                 existing.method = 'yolo' if not is_retry else 'yolo (deep)'
@@ -774,6 +795,9 @@ def run_attendance_background_job(job_id, app, teacher_id, subject_id, att_date_
 
                 existing = AttendanceRecord.query.filter_by(student_id=s.id, subject_id=subject_id, date=att_date_obj).first()
                 if existing:
+                    # Do not overwrite manual approval / OD attendance if marked present with a remark
+                    if existing.is_manual_override and existing.remark and existing.status == 'present':
+                        continue
                     existing.status = res['status']
                     existing.ai_confidence = res.get('confidence', 0.0)
                     existing.method = 'yolo' if not is_retry else 'yolo (deep)'
@@ -896,9 +920,8 @@ def finalize_attendance():
 @login_required
 @teacher_required
 def records():
-    approved_requests = get_approved_reqs()
-    approved_subject_ids = [r.subject_id for r in approved_requests]
-    subjects = Subject.query.filter(Subject.id.in_(approved_subject_ids)).all() if approved_subject_ids else []
+    subjects = get_teacher_subjects()
+    approved_subject_ids = [s.id for s in subjects]
     
     selected_subject_id = request.args.get('subject_id', type=int)
     from_date = request.args.get('from_date')
@@ -911,7 +934,8 @@ def records():
         AttendanceRecord.subject_id,
         Subject.name.label('subject_name'),
         db.func.count(AttendanceRecord.id).label('total_count'),
-        db.func.sum(db.case((AttendanceRecord.status == 'present', 1), else_=0)).label('present_count')
+        db.func.sum(db.case((AttendanceRecord.status == 'present', 1), else_=0)).label('present_count'),
+        db.func.sum(db.case(((AttendanceRecord.method == 'approved') | (AttendanceRecord.remark.isnot(None)), 1), else_=0)).label('approved_count')
     ).join(Subject).filter(AttendanceRecord.subject_id.in_(approved_subject_ids))
     
     if selected_subject_id:
@@ -978,15 +1002,35 @@ def delete_session():
 @login_required
 @teacher_required
 def export_records():
-    approved_requests = get_approved_reqs()
-    approved_subject_ids = [r.subject_id for r in approved_requests]
+    subjects = get_teacher_subjects()
+    approved_subject_ids = [s.id for s in subjects]
     selected_subject_id = request.args.get('subject_id', type=int)
+    date_filter = request.args.get('date')
     if not selected_subject_id or selected_subject_id not in approved_subject_ids:
         flash('Invalid subject.', 'error'); return redirect(url_for('teacher.records'))
     subject = Subject.query.get(selected_subject_id)
     students = Student.query.filter_by(class_id=subject.class_id).all()
-    records_q = AttendanceRecord.query.filter_by(subject_id=selected_subject_id).all()
+    
     output = io.StringIO(); writer = csv.writer(output)
+    
+    if date_filter:
+        try:
+            d_obj = datetime.strptime(date_filter, '%Y-%m-%d').date()
+            day_records = AttendanceRecord.query.filter_by(subject_id=selected_subject_id, date=d_obj).all()
+            d_map = {r.student_id: r for r in day_records}
+            writer.writerow(['Roll No', 'Name', 'Date', 'Status', 'Method', 'Remark'])
+            for s in students:
+                rec = d_map.get(s.id)
+                status_val = rec.status.upper() if rec else 'NOT MARKED'
+                method_val = rec.method.upper() if rec and rec.method else '-'
+                remark_val = rec.remark if rec and rec.remark else ''
+                writer.writerow([s.student_id, s.name, date_filter, status_val, method_val, remark_val])
+            output.seek(0)
+            return send_file(io.BytesIO(output.getvalue().encode()), mimetype='text/csv', as_attachment=True, download_name=f'{subject.code or subject.name}_{date_filter}_attendance.csv')
+        except Exception:
+            pass
+
+    records_q = AttendanceRecord.query.filter_by(subject_id=selected_subject_id).all()
     writer.writerow(['Roll No', 'Name', 'Present', 'Absent', 'Total Lectures', 'Percentage', 'Grade'])
     for s in students:
         s_records = [r for r in records_q if r.student_id == s.id]
@@ -1104,29 +1148,64 @@ def api_approved_schedules(subject_id):
 @login_required
 @teacher_required
 def mark_attendance_manual():
-    data = request.json
+    data = request.json or {}
     sid = data.get('student_id')
     sub_id = data.get('subject_id')
     date_str = data.get('date')
     status = data.get('status') # 'present' or 'absent'
+    remark = data.get('remark')
+    if remark is not None:
+        remark = str(remark).strip()
+        if not remark:
+            remark = None
+    method = data.get('method')
     
     if not all([sid, sub_id, date_str, status]):
-        return jsonify({'error': 'Missing data'}), 400
+        return jsonify({'error': 'Missing required fields (student_id, subject_id, date, status)'}), 400
+
+    # Authorization check: Teacher must be assigned to subject, or be class teacher / HOD / Admin
+    is_privileged = getattr(current_user, 'role', '') in ('admin', 'principal', 'hod')
+    subject = Subject.query.get(sub_id) if sub_id else None
+    
+    is_assigned_subject_teacher = False
+    is_class_teacher = False
+    if subject and hasattr(current_user, 'id'):
+        if subject.teacher_id == current_user.id:
+            is_assigned_subject_teacher = True
+        elif SubjectTeacherAssignment.query.filter_by(subject_id=sub_id, teacher_id=current_user.id, is_active=True).first():
+            is_assigned_subject_teacher = True
+        elif ApprovalRequest.query.filter_by(teacher_id=current_user.id, subject_id=sub_id, status='approved').first():
+            is_assigned_subject_teacher = True
+
+        from models import ClassTeacherAssignment
+        cta = ClassTeacherAssignment.query.filter_by(class_id=subject.class_id, teacher_id=current_user.id, is_active=True).first()
+        if cta:
+            is_class_teacher = True
+
+    if not (is_privileged or is_assigned_subject_teacher or is_class_teacher):
+        return jsonify({'error': 'Unauthorized: Only the assigned subject teacher (or class teacher) can mark attendance for this subject.'}), 403
         
     today_date = datetime.now().date()
     min_window_date = today_date - timedelta(days=3)
     max_window_date = today_date
-    att_date = datetime.strptime(date_str, '%Y-%m-%d').date()
+    try:
+        att_date = datetime.strptime(date_str, '%Y-%m-%d').date()
+    except Exception:
+        return jsonify({'error': 'Invalid date format. Expected YYYY-MM-DD.'}), 400
 
     if not (min_window_date <= att_date <= max_window_date):
         return jsonify({'error': '⚠️ Attendance Window Closed! Teachers can only edit attendance within the 3-day window.'}), 403
         
-    att_date = datetime.strptime(date_str, '%Y-%m-%d').date()
     existing = AttendanceRecord.query.filter_by(student_id=sid, subject_id=sub_id, date=att_date).first()
     
+    effective_method = method if method else ('approved' if remark else 'manual')
+
     if existing:
         existing.status = status
         existing.is_manual_override = True
+        existing.marked_by = current_user.id
+        existing.method = effective_method
+        existing.remark = remark
     else:
         db.session.add(AttendanceRecord(
             student_id=sid,
@@ -1135,11 +1214,17 @@ def mark_attendance_manual():
             status=status,
             marked_by=current_user.id,
             is_manual_override=True,
-            method='manual'
+            method=effective_method,
+            remark=remark
         ))
     
     db.session.commit()
-    return jsonify({'success': True})
+    return jsonify({
+        'success': True,
+        'status': status,
+        'method': effective_method,
+        'remark': remark
+    })
 
 
 # =====================================================================
@@ -1497,4 +1582,164 @@ def serve_teacher_verification_thumb(image_id):
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['Cache-Control'] = 'private, max-age=3600'
     return response
+
+
+# =====================================================================
+# CLASS TEACHER SUBJECT FACULTY ALLOTMENT CONTROLS
+# =====================================================================
+
+@teacher_bp.route('/class-allotments')
+@teacher_bp.route('/class-allotments/<int:class_id>')
+@login_required
+@teacher_required
+def class_allotments(class_id=None):
+    """
+    Class Teacher Console:
+    Allows an appointed Class Teacher to manage and allot subject-wise faculty
+    for their designated class.
+    """
+    # Find all classes where current_user is the active Class Teacher
+    active_ctas = ClassTeacherAssignment.query.filter_by(
+        teacher_id=current_user.id,
+        is_active=True
+    ).all()
+    assigned_classes = [a.class_ref for a in active_ctas if a.class_ref]
+
+    # Admin can view and manage any active class
+    if current_user.role == 'admin':
+        assigned_classes = Class.query.filter_by(is_active=True).order_by(Class.year.asc(), Class.section.asc()).all()
+
+    if not assigned_classes:
+        return render_template(
+            'teacher/class_allotments.html',
+            assigned_classes=[],
+            current_class=None,
+            subjects=[],
+            eligible_faculty=[],
+            stats={'total': 0, 'allotted': 0, 'unassigned': 0}
+        )
+
+    # Select target class
+    current_class = None
+    if class_id:
+        for c in assigned_classes:
+            if c.id == class_id:
+                current_class = c
+                break
+        if not current_class and current_user.role != 'admin':
+            flash("Unauthorized: You are not the Class Teacher for that class.", "error")
+            return redirect(url_for('teacher.class_allotments'))
+    if not current_class:
+        current_class = assigned_classes[0]
+
+    # Fetch subjects belonging to this class
+    subjects = Subject.query.filter_by(class_id=current_class.id).order_by(Subject.name.asc()).all()
+
+    # Fetch eligible faculty from the same department
+    dept = current_class.department
+    eligible_faculty = []
+    if dept:
+        eligible_faculty = User.query.filter(
+            User.role == 'teacher',
+            User.is_active_account == True,
+            or_(
+                func.lower(User.department) == dept.name.lower(),
+                func.lower(User.department) == dept.code.lower()
+            )
+        ).order_by(User.name.asc()).all()
+
+    if not eligible_faculty:
+        eligible_faculty = User.query.filter_by(
+            role='teacher',
+            is_active_account=True
+        ).order_by(User.name.asc()).all()
+
+    allotted_count = sum(1 for s in subjects if s.is_assigned)
+    stats = {
+        'total': len(subjects),
+        'allotted': allotted_count,
+        'unassigned': len(subjects) - allotted_count
+    }
+
+    return render_template(
+        'teacher/class_allotments.html',
+        assigned_classes=assigned_classes,
+        current_class=current_class,
+        subjects=subjects,
+        eligible_faculty=eligible_faculty,
+        stats=stats
+    )
+
+
+@teacher_bp.route('/assign-subject-faculty', methods=['POST'])
+@login_required
+@teacher_required
+def assign_subject_faculty():
+    ok, err = verify_teacher_csrf()
+    class_id = request.form.get('class_id', type=int)
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('teacher.class_allotments', class_id=class_id))
+
+    subject_id = request.form.get('subject_id', type=int)
+    teacher_id = request.form.get('teacher_id', type=int)
+    academic_year = request.form.get('academic_year', '').strip()
+
+    if not subject_id or not teacher_id:
+        flash("Both subject and faculty member must be selected.", "error")
+        return redirect(url_for('teacher.class_allotments', class_id=class_id))
+
+    success, msg = assign_subject_faculty_by_class_teacher(
+        subject_id=subject_id,
+        teacher_id=teacher_id,
+        class_teacher_user=current_user,
+        academic_year=academic_year
+    )
+
+    if success:
+        flash(msg, 'success')
+    else:
+        flash(msg, 'error')
+
+    # Resolve class_id from subject if not provided in form
+    if not class_id and subject_id:
+        subj = Subject.query.get(subject_id)
+        if subj:
+            class_id = subj.class_id
+
+    return redirect(url_for('teacher.class_allotments', class_id=class_id))
+
+
+@teacher_bp.route('/deactivate-subject-faculty/<int:assignment_id>', methods=['POST'])
+@login_required
+@teacher_required
+def deactivate_subject_faculty(assignment_id):
+    ok, err = verify_teacher_csrf()
+    class_id = request.form.get('class_id', type=int)
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('teacher.class_allotments', class_id=class_id))
+
+    assignment = SubjectTeacherAssignment.query.get(assignment_id)
+    if assignment and not class_id:
+        class_id = assignment.class_id
+
+    success, msg = deactivate_subject_faculty_by_class_teacher(
+        assignment_id=assignment_id,
+        class_teacher_user=current_user
+    )
+
+    if success:
+        flash(msg, 'success')
+    else:
+        flash(msg, 'error')
+
+    return redirect(url_for('teacher.class_allotments', class_id=class_id))
+
+
+@teacher_bp.route('/my-class')
+@login_required
+@teacher_required
+def my_class():
+    return redirect(url_for('teacher.class_allotments'))
 

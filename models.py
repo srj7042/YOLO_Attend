@@ -78,6 +78,15 @@ class User(UserMixin, db.Model):
             'attendance_sessions_count': total_sessions
         }
 
+    @property
+    def is_class_teacher(self):
+        active_cta = [a for a in getattr(self, 'class_teacher_assignments', []) if a.is_active]
+        return len(active_cta) > 0
+
+    @property
+    def active_class_teacher_classes(self):
+        return [a.class_ref for a in getattr(self, 'class_teacher_assignments', []) if a.is_active and a.class_ref]
+
 
 class Role(db.Model):
     __tablename__ = 'roles'
@@ -209,6 +218,10 @@ class Subject(db.Model):
     @property
     def is_assigned(self):
         return len(self.active_teachers) > 0
+
+    @property
+    def active_assignment(self):
+        return SubjectTeacherAssignment.query.filter_by(subject_id=self.id, is_active=True).first()
 
 
 class ClassTeacherAssignment(db.Model):
@@ -452,6 +465,7 @@ class AttendanceRecord(db.Model):
     method = db.Column(db.String(20)) # 'yolo', 'manual', etc.
     is_manual_override = db.Column(db.Boolean, default=False)
     is_finalized = db.Column(db.Boolean, default=False)
+    remark = db.Column(db.String(255), nullable=True)  # Approval reason e.g. 'In hackathon and all', 'OD', etc.
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     discrepancy_reports = db.relationship('DiscrepancyReport', backref='attendance', lazy=True, cascade="all, delete-orphan")
 

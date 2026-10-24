@@ -77,14 +77,18 @@ def dashboard():
 
     history = []
     for rec, subj, teacher in records_query:
+        # If record was explicitly marked by a teacher, display their name, else fallback to subject teacher
+        marking_teacher = User.query.get(rec.marked_by) if rec.marked_by else None
+        effective_teacher_name = marking_teacher.name if marking_teacher else (teacher.name if teacher else 'N/A')
         history.append({
             'date': rec.date.strftime('%Y-%m-%d'),
             'time_slot': rec.time_slot or 'N/A',
             'subject_name': subj.name,
             'subject_code': subj.code or '',
-            'teacher_name': teacher.name if teacher else 'N/A',
+            'teacher_name': effective_teacher_name,
             'status': rec.status,
             'method': rec.method or 'N/A',
+            'remark': rec.remark,
             'ai_confidence': int((rec.ai_confidence or 0) * 100)
         })
 

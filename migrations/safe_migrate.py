@@ -55,7 +55,18 @@ def run_safe_migrations(app=None):
             else:
                 print("  [Migration] 'classes.is_active' already exists.")
 
-        # 3. Create any missing tables (e.g. class_teacher_assignments, subject_teacher_assignments)
+        # 3. Check & Add 'remark' to 'attendance_records' table
+        if 'attendance_records' in existing_tables:
+            att_cols = [c['name'] for c in inspector.get_columns('attendance_records')]
+            if 'remark' not in att_cols:
+                with db.engine.connect() as conn:
+                    conn.execute(text("ALTER TABLE attendance_records ADD COLUMN remark VARCHAR(255)"))
+                    conn.commit()
+                print("  [Migration] Added 'remark' column to 'attendance_records' table.")
+            else:
+                print("  [Migration] 'attendance_records.remark' already exists.")
+
+        # 4. Create any missing tables (e.g. class_teacher_assignments, subject_teacher_assignments)
         db.create_all()
         print("  [Migration] Verified assignment tables.")
 

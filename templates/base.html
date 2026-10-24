@@ -325,7 +325,7 @@ tr:last-child td{border-bottom:none}tr:hover td{background:rgba(91,45,142,.04);c
     <a href="{{ url_for('teacher.mark_attendance') }}" class="nav-item {% if request.endpoint == 'teacher.mark_attendance' %}active{% endif %}"><i class="fas fa-camera"></i> <span>Mark Attendance</span></a>
     <a href="{{ url_for('teacher.records') }}" class="nav-item {% if request.endpoint == 'teacher.records' %}active{% endif %}"><i class="fas fa-list-check"></i> <span>Records & Export</span></a>
     <!-- Classes & Lectures collapsible dropdown -->
-    <div class="nav-group {% if request.endpoint in ['teacher.classes','teacher.lectures'] %}open{% endif %}">
+    <div class="nav-group {% if request.endpoint in ['teacher.classes','teacher.lectures','teacher.class_allotments','teacher.my_class'] %}open{% endif %}">
       <div class="nav-group-header nav-item" onclick="toggleNavGroup(this)" style="cursor:pointer">
         <i class="fas fa-chalkboard-user"></i>
         <span>Classes &amp; Lectures</span>
@@ -334,6 +334,12 @@ tr:last-child td{border-bottom:none}tr:hover td{background:rgba(91,45,142,.04);c
       <div class="nav-group-body">
         <a href="{{ url_for('teacher.classes') }}" class="nav-item nav-sub {% if request.endpoint == 'teacher.classes' %}active{% endif %}"><i class="fas fa-users-rectangle"></i> <span>Classes</span></a>
         <a href="{{ url_for('teacher.lectures') }}" class="nav-item nav-sub {% if request.endpoint == 'teacher.lectures' %}active{% endif %}"><i class="fas fa-calendar-days"></i> <span>Lectures</span></a>
+        <a href="{{ url_for('teacher.class_allotments') }}" class="nav-item nav-sub {% if request.endpoint in ['teacher.class_allotments', 'teacher.my_class'] %}active{% endif %}">
+          <i class="fas fa-user-gear"></i> <span>Class Allotments</span>
+          {% if current_user.is_class_teacher %}
+            <span class="n-badge" style="background:var(--brand); color:#fff; font-size:9px; padding:2px 5px; border-radius:8px; margin-left:auto; font-weight:700;">CT</span>
+          {% endif %}
+        </a>
       </div>
     </div>
     <div style="margin-top:auto; padding-top:40px;">
