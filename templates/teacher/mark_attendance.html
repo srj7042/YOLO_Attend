@@ -1,59 +1,279 @@
 {% extends "base.html" %}
-{% block title %}Vision Attendance Console — SmartAttend{% endblock %}
+{% block title %}CyberVidya Attendance Console — SmartAttend{% endblock %}
 
 {% block content %}
 <style>
-/* Attendance Dashboard Layout */
-.attendance-layout { display: grid; grid-template-columns: 380px 1fr; gap: 24px; align-items: start; }
+/* Attendance Dashboard & CyberVidya Layout */
+.cv-header-banner {
+    background: var(--glass);
+    border: 1px solid var(--b0);
+    border-radius: 20px;
+    padding: 22px 26px;
+    margin-bottom: 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.04);
+}
+.cv-title { font-family: var(--font-heading); font-size: 24px; font-weight: 800; color: var(--t0); margin-bottom: 4px; display: flex; align-items: center; gap: 10px; }
+.cv-subtitle { font-size: 13px; color: var(--t2); }
 
-.console-card { background: var(--glass); border: 1px solid var(--b0); border-radius: 20px; padding: 24px; box-shadow: 0 10px 30px rgba(0,0,0,0.05); }
-.console-header { margin-bottom: 24px; padding-bottom: 12px; border-bottom: 1px solid var(--b0); }
-.console-title { font-family: var(--font-heading); font-size: 20px; font-weight: 800; color: var(--t0); margin-bottom: 4px; }
-.console-subtitle { font-size: 13px; color: var(--t2); }
+/* CyberVidya Toolbar & Mode Switcher */
+.cybervidya-toolbar {
+    background: var(--bg1);
+    border: 1px solid var(--b0);
+    border-radius: 16px;
+    padding: 14px 20px;
+    margin-bottom: 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 14px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.03);
+}
+.cv-mode-toggle {
+    display: flex;
+    background: var(--bg2);
+    padding: 4px;
+    border-radius: 10px;
+    border: 1px solid var(--b0);
+    gap: 4px;
+}
+.cv-tab-btn {
+    padding: 7px 16px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--t2);
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    transition: all 0.2s;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.cv-tab-btn:hover { color: var(--t0); }
+.cv-tab-btn.active {
+    background: var(--brand);
+    color: white;
+    box-shadow: 0 3px 10px rgba(108, 99, 255, 0.3);
+}
 
-/* Vision Control Panel */
-.upload-zone { border: 2px dashed var(--b2); border-radius: 16px; padding: 40px 20px; text-align: center; background: rgba(0,0,0,0.02); cursor: pointer; transition: all 0.2s; position: relative; margin-bottom: 20px; min-height: 200px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.cv-quick-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.btn-cv {
+    padding: 8px 16px;
+    border-radius: 9px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    border: 1px solid transparent;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.2s;
+}
+.btn-cv-present {
+    background: rgba(45, 168, 79, 0.12);
+    color: #2DA84F;
+    border-color: rgba(45, 168, 79, 0.3);
+}
+.btn-cv-present:hover {
+    background: #2DA84F;
+    color: white;
+    box-shadow: 0 4px 14px rgba(45, 168, 79, 0.35);
+}
+.btn-cv-absent {
+    background: rgba(230, 57, 70, 0.1);
+    color: #E63946;
+    border-color: rgba(230, 57, 70, 0.25);
+}
+.btn-cv-absent:hover {
+    background: #E63946;
+    color: white;
+    box-shadow: 0 4px 14px rgba(230, 57, 70, 0.35);
+}
+.btn-cv-save {
+    background: linear-gradient(135deg, var(--brand), var(--accent));
+    color: white;
+    box-shadow: 0 4px 14px rgba(108, 99, 255, 0.35);
+}
+.btn-cv-save:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 18px rgba(108, 99, 255, 0.45);
+}
+
+/* Details Strip: Topic Covered & Live Summary */
+.cv-details-strip {
+    background: var(--glass);
+    border: 1px solid var(--b0);
+    border-radius: 16px;
+    padding: 16px 20px;
+    margin-bottom: 24px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+.cv-field-group {
+    flex: 1;
+    min-width: 280px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.cv-field-group label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--t2);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.cv-input {
+    width: 100%;
+    border-radius: 10px;
+    border: 1px solid var(--b0);
+    background: var(--bg0);
+    color: var(--t0);
+    padding: 8px 12px;
+    font-size: 13px;
+    font-family: inherit;
+    outline: none;
+    box-sizing: border-box;
+    transition: border-color 0.2s;
+}
+.cv-input:focus { border-color: var(--brand); }
+
+.cv-summary-metrics {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.cv-metric-chip {
+    padding: 8px 14px;
+    border-radius: 12px;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid transparent;
+}
+.cv-metric-chip.pres {
+    background: rgba(45, 168, 79, 0.1);
+    color: #2DA84F;
+    border-color: rgba(45, 168, 79, 0.25);
+}
+.cv-metric-chip.abs {
+    background: rgba(230, 57, 70, 0.1);
+    color: #E63946;
+    border-color: rgba(230, 57, 70, 0.25);
+}
+.cv-metric-chip.od {
+    background: rgba(124, 58, 237, 0.1);
+    color: #8b5cf6;
+    border-color: rgba(124, 58, 237, 0.25);
+}
+.cm-lbl { font-weight: 600; font-size: 11px; text-transform: uppercase; }
+
+/* Filters Bar */
+.filters-bar {
+    background: var(--glass);
+    border: 1px solid var(--b0);
+    border-radius: 16px;
+    padding: 16px 22px;
+    margin-bottom: 20px;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    flex-wrap: wrap;
+}
+.filter-item { display: flex; flex-direction: column; gap: 4px; }
+.filter-label { font-size: 10px; font-weight: 700; color: var(--t2); text-transform: uppercase; letter-spacing: 0.5px; }
+.filter-select { background: transparent; border: none; font-family: var(--font-heading); font-weight: 700; color: var(--t0); font-size: 13.5px; cursor: pointer; padding-right: 18px; outline: none; }
+.filter-sep { width: 1px; height: 26px; background: var(--b0); }
+.export-group { margin-left: auto; display: flex; gap: 8px; }
+.btn-export { padding: 7px 12px; border-radius: 8px; border: 1px solid var(--b0); background: var(--bg0); font-size: 11px; font-weight: 700; color: var(--t1); cursor: pointer; display: flex; align-items: center; gap: 6px; transition: all 0.2s; }
+.btn-export:hover { background: var(--b1); color: var(--t0); }
+
+/* Layouts */
+.attendance-layout { display: grid; grid-template-columns: 360px 1fr; gap: 24px; align-items: start; }
+.attendance-layout.cybervidya-only { grid-template-columns: 1fr; }
+
+.console-card { background: var(--glass); border: 1px solid var(--b0); border-radius: 20px; padding: 22px; box-shadow: 0 10px 30px rgba(0,0,0,0.04); }
+.upload-zone { border: 2px dashed var(--b2); border-radius: 16px; padding: 36px 20px; text-align: center; background: rgba(0,0,0,0.02); cursor: pointer; transition: all 0.2s; position: relative; margin-bottom: 18px; min-height: 180px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .upload-zone:hover { background: rgba(108, 99, 255, 0.05); border-color: var(--brand); }
-.upload-zone i { font-size: 40px; color: var(--brand); margin-bottom: 16px; }
+.upload-zone i { font-size: 38px; color: var(--brand); margin-bottom: 14px; }
 
-.process-btn { width: 100%; padding: 14px; border: none; border-radius: 12px; background: linear-gradient(135deg, var(--brand), var(--accent)); color: white; font-family: var(--font-heading); font-weight: 700; font-size: 15px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 10px; transition: transform 0.2s, box-shadow 0.2s; }
+.process-btn { width: 100%; padding: 13px; border: none; border-radius: 12px; background: linear-gradient(135deg, var(--brand), var(--accent)); color: white; font-family: var(--font-heading); font-weight: 700; font-size: 14px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 10px; transition: transform 0.2s, box-shadow 0.2s; }
 .process-btn:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(108, 99, 255, 0.3); }
-.process-btn:active { transform: translateY(0); }
 
 /* Roster Table */
-.roster-card { flex: 1; min-height: 500px; }
-.roster-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
-.roster-stats { display: flex; gap: 12px; }
-.stat-pill { padding: 6px 14px; border-radius: 30px; font-size: 12px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
-.stat-pill.pres { background: rgba(45, 168, 79, 0.1); color: #2DA84F; }
-.stat-pill.abs { background: rgba(230, 57, 70, 0.1); color: #E63946; }
-
 .roster-table { width: 100%; border-collapse: collapse; }
-.roster-table th { text-align: left; padding: 12px 16px; font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: var(--t2); border-bottom: 1px solid var(--b0); }
-.roster-table td { padding: 14px 16px; border-bottom: 1px solid var(--b0); vertical-align: middle; }
+.roster-table th { text-align: left; padding: 12px 14px; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--t2); border-bottom: 1px solid var(--b0); }
+.roster-table td { padding: 12px 14px; border-bottom: 1px solid var(--b0); vertical-align: middle; }
+.roster-table tr:hover td { background: rgba(108, 99, 255, 0.02); }
 
 .st-info { display: flex; align-items: center; gap: 12px; }
-.st-avatar { width: 32px; height: 32px; border-radius: 8px; background: var(--b1); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: var(--t1); }
-.st-name { font-weight: 700; color: var(--t0); font-size: 14px; }
-.st-id { font-size: 11px; color: var(--t2); }
+.st-avatar { width: 34px; height: 34px; border-radius: 10px; background: var(--bg2); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: var(--brand); border: 1px solid var(--b0); }
+.st-name { font-weight: 700; color: var(--t0); font-size: 13.5px; }
+.st-id { font-size: 11px; color: var(--t2); font-family: var(--font-mono); }
 
-.status-pill { padding: 4px 12px; border-radius: 6px; font-size: 11px; font-weight: 700; display: inline-block; cursor: pointer; transition: all 0.2s; border: 1px solid transparent; min-width: 80px; text-align: center; }
+/* Department Segregation Badge */
+.dept-tag {
+    font-size: 10px;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: rgba(108, 99, 255, 0.1);
+    color: var(--brand);
+    border: 1px solid rgba(108, 99, 255, 0.25);
+    display: inline-block;
+    text-transform: uppercase;
+}
+
+/* CyberVidya 3-Way Segmented Control [ P | A | OD ] */
+.cv-segmented-control {
+    display: inline-flex;
+    background: var(--bg2);
+    border: 1px solid var(--b0);
+    border-radius: 8px;
+    padding: 2px;
+    gap: 2px;
+}
+.seg-btn {
+    border: none;
+    background: transparent;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    font-weight: 800;
+    color: var(--t2);
+    cursor: pointer;
+    transition: all 0.15s;
+    min-width: 30px;
+    text-align: center;
+}
+.seg-btn:hover { color: var(--t0); }
+.seg-btn.seg-p.active { background: #2DA84F; color: white; box-shadow: 0 2px 6px rgba(45, 168, 79, 0.4); }
+.seg-btn.seg-a.active { background: #E63946; color: white; box-shadow: 0 2px 6px rgba(230, 57, 70, 0.4); }
+.seg-btn.seg-od.active { background: #8b5cf6; color: white; box-shadow: 0 2px 6px rgba(139, 92, 246, 0.4); }
+
+.status-pill { padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 700; display: inline-block; cursor: pointer; transition: all 0.2s; border: 1px solid transparent; min-width: 76px; text-align: center; }
 .status-pill.PRESENT { background: rgba(45, 168, 79, 0.1); color: #2DA84F; }
 .status-pill.ABSENT { background: rgba(230, 57, 70, 0.1); color: #E63946; }
-.status-pill.NOT-MARKED { background: rgba(0,0,0,0.05); color: var(--t2); }
-.status-pill.APPROVED { background: rgba(124, 58, 237, 0.15); color: #8b5cf6; border: 1px solid rgba(124, 58, 237, 0.35); }
-
-.stat-pill.appr { background: rgba(124, 58, 237, 0.12); color: #8b5cf6; }
-
-.confidence-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-.dot-high { background: #2DA84F; box-shadow: 0 0 8px #2DA84F; }
-.dot-none { background: #E63946; opacity: 0.3; }
-
-.toggle-btn { background: var(--b1); border: 1px solid var(--b0); color: var(--t1); padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 700; cursor: pointer; }
-.toggle-btn:hover { background: var(--b2); color: var(--t0); }
-
-.approve-btn { background: rgba(124, 58, 237, 0.1); border: 1px solid rgba(124, 58, 237, 0.3); color: #8b5cf6; padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; transition: all 0.2s; }
-.approve-btn:hover { background: rgba(124, 58, 237, 0.22); color: #7c3aed; border-color: #8b5cf6; transform: translateY(-1px); }
+.status-pill.APPROVED { background: rgba(124, 58, 237, 0.15); color: #8b5cf6; border-color: rgba(124, 58, 237, 0.35); }
 
 .remark-badge { display: inline-flex; align-items: center; gap: 6px; background: rgba(124, 58, 237, 0.08); border: 1px dashed rgba(124, 58, 237, 0.4); padding: 3px 8px; border-radius: 6px; font-size: 11px; color: var(--t0); max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .remark-badge:hover { background: rgba(124, 58, 237, 0.16); }
@@ -61,26 +281,42 @@
 .quick-chip { background: var(--bg2); border: 1px solid var(--b0); padding: 5px 12px; border-radius: 20px; font-size: 12px; font-weight: 600; cursor: pointer; color: var(--t1); transition: all 0.2s; user-select: none; }
 .quick-chip:hover { background: rgba(124, 58, 237, 0.15); border-color: #8b5cf6; color: #8b5cf6; }
 
-/* Filters Bar */
-.filters-bar { background: var(--glass); border: 1px solid var(--b0); border-radius: 16px; padding: 16px 24px; margin-bottom: 30px; display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
-.filter-item { display: flex; flex-direction: column; gap: 4px; }
-.filter-label { font-size: 10px; font-weight: 700; color: var(--t2); text-transform: uppercase; }
-.filter-select { background: transparent; border: none; font-family: var(--font-heading); font-weight: 700; color: var(--t0); font-size: 14px; cursor: pointer; padding-right: 20px; outline: none; }
-
-.export-group { margin-left: auto; display: flex; gap: 8px; }
-.btn-export { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--b0); background: white; font-size: 12px; font-weight: 700; color: var(--t1); cursor: pointer; display: flex; align-items: center; gap: 6px; transition: all 0.2s; }
-.btn-export:hover { background: var(--b1); color: var(--t0); border-color: var(--b2); }
+.toast-box {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    background: #111827;
+    color: white;
+    padding: 12px 20px;
+    border-radius: 12px;
+    font-size: 13px;
+    font-weight: 700;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+    display: none;
+    align-items: center;
+    gap: 10px;
+    z-index: 10000;
+}
 </style>
 
-<div style="display:flex; justify-space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:12px;">
+<!-- Header Banner -->
+<div class="cv-header-banner">
     <div>
-        <h1 style="font-family:var(--font-heading); font-weight:800; font-size:26px; color:var(--t0); margin-bottom:2px;">Precision Vision Hub</h1>
-        <p style="font-size:13px; color:var(--t2);">Real-time classroom analysis and attendance management.</p>
+        <div class="cv-title">
+            <i class="fas fa-clipboard-check" style="color:var(--brand);"></i>
+            <span>CyberVidya Attendance Console</span>
+        </div>
+        <div class="cv-subtitle">
+            ERP-grade student attendance marking with department-wise segregation and biometric AI integration.
+        </div>
     </div>
-    <div>
+    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
         <span style="background: rgba(6, 182, 212, 0.12); color: var(--cyan); border: 1px solid rgba(6, 182, 212, 0.3); padding: 6px 14px; border-radius: 30px; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px;">
-            <i class="fas fa-calendar-check"></i> 3-Day Attendance Window ({{ window_min }} to {{ window_max }})
+            <i class="fas fa-calendar-check"></i> 3-Day Window ({{ window_min }} to {{ window_max }})
         </span>
+        <a href="{{ url_for('teacher.timetable') }}" class="btn bs btn-sm" style="font-size:12px;">
+            <i class="fas fa-calendar-days"></i> My Timetable
+        </a>
     </div>
 </div>
 
@@ -93,17 +329,32 @@
 </div>
 {% endif %}
 
+<!-- Filters Bar with Department Segregation -->
 <div class="filters-bar">
     <div class="filter-item">
-        <label class="filter-label">Subject</label>
-        <select class="filter-select" id="subjectFilter" onchange="loadSchedules(this.value)">
-            <option value="">Choose Subject</option>
-            {% for s in approved_subjects %}
-            <option value="{{ s.id }}" {% if subject and subject.id == s.id %}selected{% endif %}>{{ s.name }} ({{ s.class_ref.full_name if s.class_ref else (s.code or 'General') }})</option>
+        <label class="filter-label">Department</label>
+        <select class="filter-select" id="deptFilter" onchange="filterByDepartment(this.value)">
+            <option value="all">All Departments</option>
+            {% for d in departments %}
+            <option value="{{ d.code }}" {% if subject and subject.class_ref and subject.class_ref.department and subject.class_ref.department.code == d.code %}selected{% endif %}>{{ d.name }} ({{ d.code }})</option>
             {% endfor %}
         </select>
     </div>
-    <div style="width:1px; height:24px; background:var(--b0);"></div>
+    <div class="filter-sep"></div>
+
+    <div class="filter-item">
+        <label class="filter-label">Subject &amp; Class</label>
+        <select class="filter-select" id="subjectFilter" onchange="loadSchedules(this.value)">
+            <option value="">Choose Subject</option>
+            {% for s in approved_subjects %}
+            <option value="{{ s.id }}" data-dept="{{ s.class_ref.department.code if (s.class_ref and s.class_ref.department) else '' }}" {% if subject and subject.id == s.id %}selected{% endif %}>
+                {{ s.name }} ({{ s.class_ref.full_name if s.class_ref else (s.code or 'General') }})
+            </option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="filter-sep"></div>
+
     <div class="filter-item">
         <label class="filter-label">Date</label>
         <select class="filter-select" id="dateFilter" onchange="updateFilters()">
@@ -115,13 +366,14 @@
             {% endfor %}
         </select>
     </div>
-    <div style="width:1px; height:24px; background:var(--b0);"></div>
+    <div class="filter-sep"></div>
+
     <div class="filter-item">
-        <label class="filter-label">Lecture Slot</label>
+        <label class="filter-label">Lecture Slot / Period</label>
         <select class="filter-select" id="timeFilter">
             <option value="auto">Automatic (Now)</option>
             {% for slot in current_slots %}
-            <option value="{{ slot }}">{{ slot }}</option>
+            <option value="{{ slot }}" {% if selected_slot and selected_slot == slot %}selected{% endif %}>{{ slot }}</option>
             {% endfor %}
         </select>
     </div>
@@ -132,13 +384,63 @@
     </div>
 </div>
 
-<div class="attendance-layout">
-    <!-- Left Column: Vision Hub -->
-    <div class="console-card">
-        <div class="console-header">
+<!-- CyberVidya Quick Action Toolbar -->
+<div class="cybervidya-toolbar">
+    <div class="cv-mode-toggle">
+        <button type="button" class="cv-tab-btn active" id="btnModeCyberVidya" onclick="setAttendanceMode('cybervidya')">
+            <i class="fas fa-clipboard-user"></i> CyberVidya Roll-Call Sheet
+        </button>
+        <button type="button" class="cv-tab-btn" id="btnModeVision" onclick="setAttendanceMode('vision')">
+            <i class="fas fa-brain"></i> Vision AI Scanner (YOLOv8)
+        </button>
+    </div>
+
+    <div class="cv-quick-actions">
+        <button type="button" class="btn-cv btn-cv-present" onclick="markAllPresent()" {% if is_finalized %}disabled style="opacity:0.5; cursor:not-allowed;"{% endif %} title="Fast 1-Click Roll Call: Sets all students to Present">
+            <i class="fas fa-check-double"></i> Mark All Present (1-Click)
+        </button>
+        <button type="button" class="btn-cv btn-cv-absent" onclick="markAllAbsent()" {% if is_finalized %}disabled style="opacity:0.5; cursor:not-allowed;"{% endif %} title="Sets all students to Absent">
+            <i class="fas fa-times-circle"></i> Mark All Absent
+        </button>
+        <button type="button" class="btn-cv btn-cv-save" id="btnSaveCyberVidya" onclick="saveCyberVidyaRoster()" {% if is_finalized %}disabled style="opacity:0.5; cursor:not-allowed;"{% endif %}>
+            <i class="fas fa-floppy-disk"></i> Save &amp; Sync Roster
+        </button>
+    </div>
+</div>
+
+<!-- Details Strip: Topic Covered & Live Summary -->
+<div class="cv-details-strip">
+    <div class="cv-field-group">
+        <label><i class="fas fa-book-bookmark" style="color:var(--brand);"></i> Lecture Topic Covered (CyberVidya Record):</label>
+        <input type="text" id="topicCoveredInput" class="cv-input" placeholder="e.g. Unit 3: Dynamic Programming, 0/1 Knapsack &amp; Bellman-Ford..." value="{{ selected_topic or '' }}">
+    </div>
+
+    <div class="cv-summary-metrics">
+        <div class="cv-metric-chip pres">
+            <span class="cm-lbl">Present:</span>
+            <strong id="cvPresCount">0</strong>
+            <small id="cvPresPct">(0%)</small>
+        </div>
+        <div class="cv-metric-chip abs">
+            <span class="cm-lbl">Absent:</span>
+            <strong id="cvAbsCount">0</strong>
+            <small id="cvAbsPct">(0%)</small>
+        </div>
+        <div class="cv-metric-chip od">
+            <span class="cm-lbl">OD / Approved:</span>
+            <strong id="cvOdCount">0</strong>
+        </div>
+    </div>
+</div>
+
+<div class="attendance-layout" id="mainAttendanceLayout">
+    <!-- Left Column: Vision Hub (Shown in Vision AI Mode) -->
+    <div class="console-card" id="visionColumn">
+        <div class="console-header" style="margin-bottom:16px;">
             <div style="font-weight:800; font-size:14px; color:var(--t0); display:flex; align-items:center; gap:8px;">
-                <i class="fas fa-microchip" style="color:var(--brand);"></i> AUTOMATED VISION
+                <i class="fas fa-microchip" style="color:var(--brand);"></i> AUTOMATED VISION (YOLOv8)
             </div>
+            <div style="font-size:12px; color:var(--t2);">Upload wide-angle classroom shots to scan faces</div>
         </div>
         
         <form id="visionForm" method="POST" enctype="multipart/form-data" action="{{ url_for('teacher.mark_attendance') }}">
@@ -150,41 +452,35 @@
                 <input type="file" id="classroomPhoto" name="photos" style="display:none;" accept="image/*" multiple onchange="handleFileSelect(this)">
                 <div id="uploadPreview">
                     <i class="fas fa-camera-retro"></i>
-                    <div style="font-weight:700; color:var(--t0); font-size:15px;">Click or Drag Image Here</div>
-                    <div style="font-size:12px; color:var(--t2); margin-top:4px;">Supports JPG, PNG (Max 16MB)</div>
+                    <div style="font-weight:700; color:var(--t0); font-size:14px;">Click or Drag Classroom Images</div>
+                    <div style="font-size:11px; color:var(--t2); margin-top:4px;">Supports JPG, PNG (Max 16MB)</div>
                 </div>
             </div>
 
             <button type="submit" class="process-btn" id="processBtn" {% if is_finalized %}disabled style="opacity:0.5; cursor:not-allowed;"{% endif %}>
-                <span>{% if is_finalized %}SESSION LOCKED{% else %}Process with YOLOv8{% endif %}</span>
+                <span>{% if is_finalized %}SESSION LOCKED{% else %}Run YOLOv8 Facial Scan{% endif %}</span>
                 <i class="fas fa-{% if is_finalized %}lock{% else %}arrow-right{% endif %}"></i>
             </button>
         </form>
 
-        <div style="margin-top:24px; padding:16px; background:rgba(0,0,0,0.03); border-radius:12px; font-size:12px; color:var(--t1); line-height:1.6;">
-            <strong style="color:var(--t0); display:block; margin-bottom:4px;">INSTRUCTIONS:</strong>
-            1. Select subject and date above.<br>
-            2. Upload wide-angle shots of the classroom.<br>
-            3. YOLOv8 will scan and match faces automatically.<br>
-            4. Review results in the roster on the right.
+        <div style="margin-top:18px; padding:14px; background:rgba(0,0,0,0.02); border-radius:12px; font-size:11.5px; color:var(--t1); line-height:1.5;">
+            <strong style="color:var(--t0); display:block; margin-bottom:4px;">HOW TO USE:</strong>
+            1. Run YOLOv8 scan to automatically match enrolled faces.<br>
+            2. Switch to CyberVidya sheet to review results.<br>
+            3. Finalize and submit attendance.
             
-            <div style="margin-top:20px; display:flex; flex-direction:column; gap:10px;">
-                <button class="process-btn" id="tryAgainBtn" onclick="tryAgainDeep()" style="display:{% if is_processed and not is_finalized %}flex{% else %}none{% endif %}; background:var(--brand); border-color:var(--brand); font-size:12px; height:40px; margin-top:0;">
-                    <i class="fas fa-redo" style="margin-right:8px;"></i> Try Again (Deep Scan)
+            <div style="margin-top:14px; display:flex; flex-direction:column; gap:8px;">
+                <button class="process-btn" id="tryAgainBtn" onclick="tryAgainDeep()" style="display:{% if is_processed and not is_finalized %}flex{% else %}none{% endif %}; background:var(--brand); border-color:var(--brand); font-size:11px; height:36px;">
+                    <i class="fas fa-redo" style="margin-right:6px;"></i> Deep Scan Retry
                 </button>
-                <button class="process-btn" id="submitFinalBtn" onclick="finalizeSession()" style="display:{% if is_processed and not is_finalized %}flex{% else %}none{% endif %}; background:#2DA84F; border-color:#2DA84F; font-size:14px; font-weight:700; height:44px; margin-top:0;">
-                    <i class="fas fa-check-double" style="margin-right:8px;"></i> Submit Final & Lock
+                <button class="process-btn" id="submitFinalBtn" onclick="finalizeSession()" style="display:{% if is_processed and not is_finalized %}flex{% else %}none{% endif %}; background:#2DA84F; border-color:#2DA84F; font-size:12px; font-weight:700; height:38px;">
+                    <i class="fas fa-check-double" style="margin-right:6px;"></i> Submit Final &amp; Lock
                 </button>
-                {% if is_finalized %}
-                <div style="background:rgba(45, 168, 79, 0.1); color:#2DA84F; padding:12px; border-radius:8px; display:flex; align-items:center; gap:8px; font-weight:700;">
-                    <i class="fas fa-shield-check"></i> Session Locked & Analytics Updated
-                </div>
-                {% endif %}
             </div>
         </div>
     </div>
 
-    <!-- AI Processing Progress Modal -->
+    <!-- AI Progress Modal -->
     <div id="aiProgressModal" style="display:none; position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(12,15,26,0.75); backdrop-filter:blur(8px); z-index:9999; align-items:center; justify-content:center;">
         <div style="background:var(--bg1); border:1px solid var(--b1); border-radius:20px; padding:32px; max-width:440px; width:90%; box-shadow:0 24px 60px rgba(0,0,0,0.35); text-align:center;">
             <div style="width:64px; height:64px; border-radius:50%; background:rgba(15,32,76,0.08); display:flex; align-items:center; justify-content:center; margin:0 auto 16px; font-size:28px; color:var(--brand);">
@@ -206,156 +502,112 @@
         </div>
     </div>
 
-    <!-- Right Column: Roster -->
-    <div class="console-card roster-card">
-        <div class="roster-header">
-            <div style="font-weight:800; font-size:14px; color:var(--t0);">CLASS ROSTER <span style="font-weight:400; color:var(--t2);">— {{ subject.class_ref.full_name if subject else '' }}</span></div>
-            <div class="roster-stats">
-                <div class="stat-pill pres" title="Present (including Approved)"><i class="fas fa-check-circle"></i> <span id="presCount">0</span></div>
-                <div class="stat-pill abs" title="Absent"><i class="fas fa-times-circle"></i> <span id="absCount">0</span></div>
-                <div class="stat-pill appr" title="Approved (OD / Hackathon)"><i class="fas fa-award"></i> <span id="apprCount">0</span></div>
+    <!-- Right Column: CyberVidya Roster Table -->
+    <div class="console-card roster-card" id="rosterColumn">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; flex-wrap:wrap; gap:10px;">
+            <div>
+                <div style="font-weight:800; font-size:15px; color:var(--t0);">
+                    ENROLLED STUDENT ROSTER
+                    <span style="font-weight:400; color:var(--t2);">— {{ subject.class_ref.full_name if subject else '' }}</span>
+                </div>
+                <div style="font-size:11.5px; color:var(--t2);">
+                    Department-wise segregated roll call with 1-click CyberVidya switches
+                </div>
+            </div>
+            <div style="display:flex; gap:8px;">
+                <button type="button" class="btn-cv btn-cv-save btn-sm" onclick="saveCyberVidyaRoster()" style="font-size:11px; padding:6px 12px;">
+                    <i class="fas fa-save"></i> Save Roster
+                </button>
             </div>
         </div>
 
         {% if attendance_summary or annotated_image_url %}
-        <!-- Attendance Vision Result Box -->
-        <div style="background: rgba(108, 99, 255, 0.04); border: 1px solid rgba(108, 99, 255, 0.25); border-radius: 16px; padding: 20px; margin-bottom: 24px;">
-            <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:16px; flex-wrap:wrap; gap:12px;">
-                <div>
-                    <div style="font-family:var(--font-heading); font-size:15px; font-weight:800; color:var(--t0); display:flex; align-items:center; gap:8px;">
-                        <i class="fas fa-bullseye" style="color:var(--brand);"></i> ATTENDANCE RESULT
-                    </div>
-                    <div style="font-size:12px; color:var(--t2); margin-top:2px;">
-                        Multi-Face Detection, Spatial Localization & Biometric Verification
-                    </div>
+        <!-- AI Vision Summary Box (collapsible or shown if AI was used) -->
+        <div style="background: rgba(108, 99, 255, 0.04); border: 1px solid rgba(108, 99, 255, 0.25); border-radius: 14px; padding: 16px; margin-bottom: 20px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <div style="font-family:var(--font-heading); font-size:14px; font-weight:800; color:var(--t0); display:flex; align-items:center; gap:8px;">
+                    <i class="fas fa-bullseye" style="color:var(--brand);"></i> AI Vision Recognition Result
                 </div>
-                <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                    <div style="background:rgba(108, 99, 255, 0.12); color:var(--brand); border:1px solid rgba(108, 99, 255, 0.25); padding:4px 12px; border-radius:20px; font-size:12px; font-weight:700;">
-                        Faces Detected: <strong>{{ attendance_summary.total_faces if (attendance_summary and attendance_summary.total_faces is defined) else (attendance_summary.total_present if (attendance_summary and attendance_summary.total_present is defined) else 0) }}</strong>
-                    </div>
-                    <div style="background:rgba(45, 168, 79, 0.12); color:#2DA84F; border:1px solid rgba(45, 168, 79, 0.25); padding:4px 12px; border-radius:20px; font-size:12px; font-weight:700;">
-                        Recognized: <strong>{{ attendance_summary.recognized_count if (attendance_summary and attendance_summary.recognized_count is defined) else (attendance_summary.total_present if (attendance_summary and attendance_summary.total_present is defined) else 0) }}</strong>
-                    </div>
-                    <div style="background:rgba(245, 158, 11, 0.12); color:#F59E0B; border:1px solid rgba(245, 158, 11, 0.25); padding:4px 12px; border-radius:20px; font-size:12px; font-weight:700;">
-                        Unknown: <strong>{{ attendance_summary.unknown_count if (attendance_summary and attendance_summary.unknown_count is defined) else 0 }}</strong>
-                    </div>
-                </div>
-            </div>
-
-            <div style="display:grid; grid-template-columns:{% if annotated_image_url %}1fr 1fr{% else %}1fr{% endif %}; gap:16px;">
-                {% if annotated_image_url %}
-                <div>
-                    <div style="font-size:11px; font-weight:700; color:var(--t2); text-transform:uppercase; margin-bottom:6px; letter-spacing:0.5px;">
-                        <i class="fas fa-camera"></i> Processed Image (Bounding Boxes)
-                    </div>
-                    <div style="position:relative; border-radius:12px; overflow:hidden; border:1px solid var(--b0); background:#111; text-align:center;">
-                        <img src="{{ annotated_image_url }}" alt="Annotated Vision Feed" style="width:100%; max-height:280px; object-fit:contain; display:block; cursor:pointer;" onclick="window.open(this.src, '_blank')" title="Click to view full resolution in new tab">
-                        <div style="position:absolute; bottom:6px; right:8px; background:rgba(0,0,0,0.65); color:#fff; font-size:10px; font-weight:700; padding:2px 8px; border-radius:6px; pointer-events:none;">
-                            YuNet + FaceNet
-                        </div>
-                    </div>
-                    <div style="font-size:10px; color:var(--t2); margin-top:4px; text-align:right;">
-                        Green box = Recognized | Amber box = Unknown
-                    </div>
-                </div>
-                {% endif %}
-
-                <div>
-                    <div style="font-size:11px; font-weight:700; color:var(--t2); text-transform:uppercase; margin-bottom:6px; letter-spacing:0.5px;">
-                        <i class="fas fa-list-check"></i> Biometric Recognition Breakdown
-                    </div>
-                    <div style="display:flex; flex-direction:column; gap:8px; max-height:280px; overflow-y:auto; padding-right:4px;">
-                        {% if attendance_summary and attendance_summary.recognized %}
-                            {% for rec in attendance_summary.recognized %}
-                            <div style="display:flex; justify-content:space-between; align-items:center; background:rgba(45, 168, 79, 0.08); border:1px solid rgba(45, 168, 79, 0.2); border-radius:10px; padding:8px 12px;">
-                                <div style="display:flex; align-items:center; gap:8px;">
-                                    <span style="color:#2DA84F; font-size:15px; font-weight:800;">✓</span>
-                                    <div>
-                                        <div style="font-weight:700; font-size:13px; color:var(--t0);">{{ rec.name }}</div>
-                                        <div style="font-size:10px; color:var(--t2);">ID: {{ rec.student_id }}</div>
-                                    </div>
-                                </div>
-                                <span style="background:rgba(45, 168, 79, 0.15); color:#2DA84F; font-weight:800; font-size:12px; padding:3px 8px; border-radius:6px;">
-                                    {{ rec.confidence }}%
-                                </span>
-                            </div>
-                            {% endfor %}
-                        {% endif %}
-
-                        {% if attendance_summary and attendance_summary.unknown %}
-                            {% for unk in attendance_summary.unknown %}
-                            <div style="display:flex; justify-content:space-between; align-items:center; background:rgba(245, 158, 11, 0.08); border:1px solid rgba(245, 158, 11, 0.2); border-radius:10px; padding:8px 12px;">
-                                <div style="display:flex; align-items:center; gap:8px;">
-                                    <span style="color:#F59E0B; font-size:15px; font-weight:800;">?</span>
-                                    <div>
-                                        <div style="font-weight:700; font-size:13px; color:var(--t0);">Unknown Face #{{ unk.face_index }}</div>
-                                        <div style="font-size:10px; color:var(--t2);">Unassigned face (closest: {{ unk.best_match_name or 'None' }})</div>
-                                    </div>
-                                </div>
-                                <span style="background:rgba(245, 158, 11, 0.15); color:#F59E0B; font-weight:800; font-size:12px; padding:3px 8px; border-radius:6px;">
-                                    {{ unk.best_similarity }}%
-                                </span>
-                            </div>
-                            {% endfor %}
-                        {% endif %}
-
-                        {% if not attendance_summary or (not attendance_summary.recognized and not attendance_summary.unknown) %}
-                            <div style="padding:20px; text-align:center; color:var(--t2); font-size:12px;">
-                                Process classroom photo to view face breakdown.
-                            </div>
-                        {% endif %}
-                    </div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <span style="background:rgba(45, 168, 79, 0.12); color:#2DA84F; padding:3px 10px; border-radius:14px; font-size:11px; font-weight:700;">
+                        Recognized: {{ attendance_summary.recognized_count if (attendance_summary and attendance_summary.recognized_count is defined) else (attendance_summary.total_present if (attendance_summary and attendance_summary.total_present is defined) else 0) }}
+                    </span>
+                    <span style="background:rgba(245, 158, 11, 0.12); color:#F59E0B; padding:3px 10px; border-radius:14px; font-size:11px; font-weight:700;">
+                        Unknown: {{ attendance_summary.unknown_count if (attendance_summary and attendance_summary.unknown_count is defined) else 0 }}
+                    </span>
+                    {% if annotated_image_url %}
+                    <a href="{{ annotated_image_url }}" target="_blank" style="font-size:11px; color:var(--brand); font-weight:700; text-decoration:none; display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:6px; background:rgba(108,99,255,0.08);">
+                        <i class="fas fa-eye"></i> View Annotated Image
+                    </a>
+                    {% endif %}
                 </div>
             </div>
         </div>
         {% endif %}
 
         <div style="overflow-x:auto;">
-            <table class="roster-table">
+            <table class="roster-table" id="rosterTable">
                 <thead>
                     <tr>
-                        <th>Student</th>
-                        <th>Face P.</th>
-                        <th>Status</th>
+                        <th style="width:40px;">#</th>
+                        <th>Roll No &amp; Student</th>
+                        <th>Department</th>
+                        <th>CyberVidya Switch</th>
                         <th>Method</th>
-                        <th>Remark / Reason</th>
+                        <th>OD Reason</th>
                         <th>Action</th>
                     </tr>
                 </thead>
                 <tbody id="rosterBody">
                     {% if subject and student_data %}
                         {% for st in student_data %}
-                        <tr id="row-{{ st.obj.id }}">
+                        <tr id="row-{{ st.obj.id }}" class="student-row" data-dept="{{ st.department_code }}">
+                            <td style="font-size:11px; font-weight:700; color:var(--t2);">{{ loop.index }}</td>
                             <td>
                                 <div class="st-info">
                                     <div class="st-avatar">{{ st.obj.name[:1] }}</div>
                                     <div>
                                         <div class="st-name">{{ st.obj.name }}</div>
-                                        <div class="st-id">{{ st.obj.student_id }}</div>
+                                        <div class="st-id">
+                                            Roll: <strong>{{ st.roll_number }}</strong> &bull; {{ st.obj.student_id }}
+                                        </div>
                                     </div>
                                 </div>
                             </td>
                             <td>
-                                {% if st.is_present %}
-                                    <div class="confidence-dot dot-high" title="Match Confidence: {{ st.confidence }}%"></div>
-                                {% else %}
-                                    <div class="confidence-dot dot-none"></div>
-                                {% endif %}
+                                <span class="dept-tag" title="{{ st.department_name }}">{{ st.department_code }}</span>
                             </td>
                             <td>
-                                <div class="status-pill {{ 'APPROVED' if (st.method == 'approved' or st.remark) else ('PRESENT' if st.is_present else ('ABSENT' if st.method else 'NOT-MARKED')) }}" 
-                                     id="pill-{{ st.obj.id }}" 
-                                     onclick="toggleStatus({{ st.obj.id }})">
-                                    {{ 'APPROVED (OD)' if (st.method == 'approved' or st.remark) else ('PRESENT' if st.is_present else ('ABSENT' if st.method else 'NOT MARKED')) }}
+                                <!-- CyberVidya 3-Way Pill Radios -->
+                                <div class="cv-segmented-control" id="control-{{ st.obj.id }}">
+                                    <button type="button" 
+                                            class="seg-btn seg-p {% if st.is_present and st.method != 'approved' and not st.remark %}active{% endif %}" 
+                                            onclick="setRowStatus({{ st.obj.id }}, 'present')" 
+                                            {% if is_finalized %}disabled{% endif %} 
+                                            title="Mark Present">P</button>
+                                    <button type="button" 
+                                            class="seg-btn seg-a {% if (not st.is_present and not st.remark) %}active{% endif %}" 
+                                            onclick="setRowStatus({{ st.obj.id }}, 'absent')" 
+                                            {% if is_finalized %}disabled{% endif %} 
+                                            title="Mark Absent">A</button>
+                                    <button type="button" 
+                                            class="seg-btn seg-od {% if st.method == 'approved' or st.remark %}active{% endif %}" 
+                                            onclick="openApproveModal({{ st.obj.id }}, '{{ st.obj.name|e }}', '{{ st.obj.student_id|e }}', '{{ st.remark|default('', true)|e }}')" 
+                                            {% if is_finalized %}disabled{% endif %} 
+                                            title="Mark On Duty / Hackathon">OD</button>
                                 </div>
+                                <span class="status-pill {{ 'APPROVED' if (st.method == 'approved' or st.remark) else ('PRESENT' if st.is_present else 'ABSENT') }}" 
+                                      id="pill-{{ st.obj.id }}" style="display:none;">
+                                    {{ 'APPROVED (OD)' if (st.method == 'approved' or st.remark) else ('PRESENT' if st.is_present else 'ABSENT') }}
+                                </span>
                             </td>
                             <td style="font-size:11px; font-weight:700; color:var(--t2);" id="method-{{ st.obj.id }}">
-                                {{ 'APPROVED' if (st.method == 'approved' or st.remark) else (st.method.upper() if st.method else '-') }}
+                                {{ 'APPROVED' if (st.method == 'approved' or st.remark) else (st.method.upper() if st.method else 'MANUAL') }}
                             </td>
                             <td id="remark-cell-{{ st.obj.id }}">
                                 {% if st.remark %}
                                     <div class="remark-badge" id="remark-text-{{ st.obj.id }}" title="{{ st.remark|e }}" onclick="openApproveModal({{ st.obj.id }}, '{{ st.obj.name|e }}', '{{ st.obj.student_id|e }}', '{{ st.remark|default('', true)|e }}')">
-                                        <i class="fas fa-comment-dots" style="color:#8b5cf6;"></i>
+                                        <i class="fas fa-award" style="color:#8b5cf6;"></i>
                                         <span>{{ st.remark }}</span>
                                     </div>
                                 {% else %}
@@ -363,20 +615,17 @@
                                 {% endif %}
                             </td>
                             <td>
-                                <div style="display:flex; gap:6px; align-items:center;">
-                                    <button class="toggle-btn" onclick="toggleStatus({{ st.obj.id }})" {% if is_finalized %}disabled style="opacity:0.3; cursor:not-allowed;"{% endif %}>Toggle</button>
-                                    <button id="approve-btn-{{ st.obj.id }}" class="approve-btn" data-remark="{{ st.remark|default('', true)|e }}" onclick="openApproveModal({{ st.obj.id }}, '{{ st.obj.name|e }}', '{{ st.obj.student_id|e }}', this.getAttribute('data-remark'))" {% if is_finalized %}disabled style="opacity:0.3; cursor:not-allowed;"{% endif %} title="Approve attendance for Hackathon, OD, or Special Reason with Comment">
-                                        <i class="fas fa-award"></i> Approve (OD)
-                                    </button>
-                                </div>
+                                <button id="approve-btn-{{ st.obj.id }}" class="approve-btn" data-remark="{{ st.remark|default('', true)|e }}" onclick="openApproveModal({{ st.obj.id }}, '{{ st.obj.name|e }}', '{{ st.obj.student_id|e }}', this.getAttribute('data-remark'))" {% if is_finalized %}disabled style="opacity:0.3; cursor:not-allowed;"{% endif %} title="Approve attendance for Hackathon, OD, or Special Reason">
+                                    <i class="fas fa-award"></i> Approve (OD)
+                                </button>
                             </td>
                         </tr>
                         {% endfor %}
                     {% else %}
                         <tr>
-                            <td colspan="6" style="text-align:center; padding:100px 40px; color:var(--t2);">
+                            <td colspan="7" style="text-align:center; padding:80px 40px; color:var(--t2);">
                                 <i class="fas fa-users" style="font-size:40px; display:block; margin-bottom:12px; opacity:0.2;"></i>
-                                Select a subject to load students and begin marking.
+                                Select a subject from above to load the student roster and begin marking.
                             </td>
                         </tr>
                     {% endif %}
@@ -386,17 +635,232 @@
     </div>
 </div>
 
+<!-- Toast Box for CyberVidya Feedback -->
+<div id="cvToast" class="toast-box">
+    <i class="fas fa-check-circle" style="color:#2DA84F; font-size:18px;"></i>
+    <span id="toastMsg">Attendance Saved</span>
+</div>
+
 <script>
+let currentMode = 'cybervidya';
+
+function setAttendanceMode(mode) {
+    currentMode = mode;
+    const btnCv = document.getElementById('btnModeCyberVidya');
+    const btnVi = document.getElementById('btnModeVision');
+    const layout = document.getElementById('mainAttendanceLayout');
+    const visionCol = document.getElementById('visionColumn');
+
+    if (mode === 'cybervidya') {
+        btnCv.classList.add('active');
+        btnVi.classList.remove('active');
+        layout.classList.add('cybervidya-only');
+        if (visionCol) visionCol.style.display = 'none';
+    } else {
+        btnVi.classList.add('active');
+        btnCv.classList.remove('active');
+        layout.classList.remove('cybervidya-only');
+        if (visionCol) visionCol.style.display = 'block';
+    }
+}
+
+// Initialize on page load
+document.addEventListener('DOMContentLoaded', function() {
+    setAttendanceMode('cybervidya');
+    updateLiveMetrics();
+});
+
+function filterByDepartment(deptCode) {
+    const rows = document.querySelectorAll('.student-row');
+    rows.forEach(r => {
+        if (deptCode === 'all' || r.getAttribute('data-dept') === deptCode) {
+            r.style.display = '';
+        } else {
+            r.style.display = 'none';
+        }
+    });
+    updateLiveMetrics();
+}
+
+function setRowStatus(sid, status) {
+    const control = document.getElementById('control-' + sid);
+    const pill = document.getElementById('pill-' + sid);
+    const method = document.getElementById('method-' + sid);
+    const remarkCell = document.getElementById('remark-cell-' + sid);
+    const approveBtn = document.getElementById('approve-btn-' + sid);
+
+    if (control) {
+        control.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+        if (status === 'present') {
+            const pBtn = control.querySelector('.seg-p');
+            if (pBtn) pBtn.classList.add('active');
+            if (pill) { pill.className = 'status-pill PRESENT'; pill.innerText = 'PRESENT'; }
+            if (method) method.innerText = 'CYBERVIDYA';
+            if (remarkCell) remarkCell.innerHTML = `<span id="remark-text-${sid}" style="color:var(--t2); font-size:11px;">-</span>`;
+            if (approveBtn) approveBtn.setAttribute('data-remark', '');
+        } else if (status === 'absent') {
+            const aBtn = control.querySelector('.seg-a');
+            if (aBtn) aBtn.classList.add('active');
+            if (pill) { pill.className = 'status-pill ABSENT'; pill.innerText = 'ABSENT'; }
+            if (method) method.innerText = 'CYBERVIDYA';
+            if (remarkCell) remarkCell.innerHTML = `<span id="remark-text-${sid}" style="color:var(--t2); font-size:11px;">-</span>`;
+            if (approveBtn) approveBtn.setAttribute('data-remark', '');
+        }
+    }
+    updateLiveMetrics();
+}
+
+function markAllPresent() {
+    const rows = document.querySelectorAll('.student-row');
+    rows.forEach(r => {
+        if (r.style.display !== 'none') {
+            const sid = r.id.replace('row-', '');
+            setRowStatus(sid, 'present');
+        }
+    });
+    showToast('All visible students marked Present');
+}
+
+function markAllAbsent() {
+    const rows = document.querySelectorAll('.student-row');
+    rows.forEach(r => {
+        if (r.style.display !== 'none') {
+            const sid = r.id.replace('row-', '');
+            setRowStatus(sid, 'absent');
+        }
+    });
+    showToast('All visible students marked Absent');
+}
+
+function updateLiveMetrics() {
+    const visibleRows = Array.from(document.querySelectorAll('.student-row')).filter(r => r.style.display !== 'none');
+    const total = visibleRows.length;
+    let presents = 0;
+    let absents = 0;
+    let ods = 0;
+
+    visibleRows.forEach(r => {
+        const segP = r.querySelector('.seg-p.active');
+        const segA = r.querySelector('.seg-a.active');
+        const segOd = r.querySelector('.seg-od.active');
+
+        if (segOd) {
+            ods++;
+            presents++;
+        } else if (segP) {
+            presents++;
+        } else if (segA) {
+            absents++;
+        }
+    });
+
+    const presPct = total ? Math.round((presents / total) * 100) : 0;
+    const absPct = total ? Math.round((absents / total) * 100) : 0;
+
+    const elPres = document.getElementById('cvPresCount');
+    const elPresPct = document.getElementById('cvPresPct');
+    const elAbs = document.getElementById('cvAbsCount');
+    const elAbsPct = document.getElementById('cvAbsPct');
+    const elOd = document.getElementById('cvOdCount');
+
+    if (elPres) elPres.innerText = presents;
+    if (elPresPct) elPresPct.innerText = `(${presPct}%)`;
+    if (elAbs) elAbs.innerText = absents;
+    if (elAbsPct) elAbsPct.innerText = `(${absPct}%)`;
+    if (elOd) elOd.innerText = ods;
+
+    const pCount = document.getElementById('presCount');
+    const aCount = document.getElementById('absCount');
+    const oCount = document.getElementById('apprCount');
+    if (pCount) pCount.innerText = presents;
+    if (aCount) aCount.innerText = absents;
+    if (oCount) oCount.innerText = ods;
+}
+
+async function saveCyberVidyaRoster() {
+    const subId = document.getElementById('subjectFilter').value;
+    const date = document.getElementById('dateFilter').value;
+    const slot = document.getElementById('timeFilter').value;
+    const topicCovered = document.getElementById('topicCoveredInput').value;
+
+    if (!subId) {
+        alert('Please choose a subject first!');
+        return;
+    }
+
+    const btn = document.getElementById('btnSaveCyberVidya');
+    const originalText = btn.innerHTML;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+    btn.disabled = true;
+
+    const records = [];
+    document.querySelectorAll('.student-row').forEach(r => {
+        const sid = parseInt(r.id.replace('row-', ''));
+        const segP = r.querySelector('.seg-p.active');
+        const segOd = r.querySelector('.seg-od.active');
+        const approveBtn = r.querySelector('.approve-btn');
+        const remark = approveBtn ? (approveBtn.getAttribute('data-remark') || '') : '';
+
+        let status = 'absent';
+        if (segP || segOd) {
+            status = 'present';
+        }
+
+        records.push({
+            student_id: sid,
+            status: status,
+            remark: remark
+        });
+    });
+
+    try {
+        const res = await fetch('/teacher/api/mark-attendance-bulk', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+                subject_id: parseInt(subId),
+                date: date,
+                slot: slot,
+                topic_covered: topicCovered,
+                records: records
+            })
+        });
+
+        const data = await res.json();
+        if (data.success) {
+            showToast(`✅ Saved ${data.total_updated} students: ${data.present_count} Present, ${data.absent_count} Absent`);
+        } else {
+            alert(data.error || 'Failed to save attendance roster.');
+        }
+    } catch (err) {
+        console.error(err);
+        alert('An error occurred while saving attendance.');
+    } finally {
+        btn.innerHTML = originalText;
+        btn.disabled = false;
+    }
+}
+
+function showToast(msg) {
+    const toast = document.getElementById('cvToast');
+    const toastMsg = document.getElementById('toastMsg');
+    if (toast && toastMsg) {
+        toastMsg.innerText = msg;
+        toast.style.display = 'flex';
+        setTimeout(() => { toast.style.display = 'none'; }, 3500);
+    }
+}
+
 function handleFileSelect(input) {
     if(input.files && input.files[0]) {
         const preview = document.getElementById('uploadPreview');
         preview.innerHTML = `
-            <div style="position:relative; width:100px; height:100px; margin:0 auto 12px;">
+            <div style="position:relative; width:90px; height:90px; margin:0 auto 10px;">
                 <img src="${URL.createObjectURL(input.files[0])}" style="width:100%; height:100%; object-fit:cover; border-radius:12px;">
-                <div style="position:absolute; top:-8px; right:-8px; background:var(--brand); color:white; width:24px; height:24px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; border:2px solid white;">${input.files.length}</div>
+                <div style="position:absolute; top:-8px; right:-8px; background:var(--brand); color:white; width:22px; height:22px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; border:2px solid white;">${input.files.length}</div>
             </div>
-            <div style="font-weight:700; color:var(--t0); font-size:14px;">${input.files.length} Image(s) Ready</div>
-            <div style="font-size:12px; color:var(--brand); font-weight:700;">Click to change</div>
+            <div style="font-weight:700; color:var(--t0); font-size:13px;">${input.files.length} Image(s) Ready</div>
+            <div style="font-size:11px; color:var(--brand); font-weight:700;">Click to change</div>
         `;
     }
 }
@@ -455,59 +919,6 @@ async function finalizeSession() {
     }
 }
 
-async function toggleStatus(sid) {
-    const pill = document.getElementById('pill-' + sid);
-    const method = document.getElementById('method-' + sid);
-    const remarkCell = document.getElementById('remark-cell-' + sid);
-    const approveBtn = document.getElementById('approve-btn-' + sid);
-    
-    const isPresent = pill.classList.contains('PRESENT') || pill.classList.contains('APPROVED');
-    const newStatus = isPresent ? 'absent' : 'present';
-    const subId = document.getElementById('subjectFilter').value;
-    const date = document.getElementById('dateFilter').value;
-
-    if(!subId) { alert('Please select a subject first!'); return; }
-
-    try {
-        const res = await fetch('/teacher/api/mark-attendance-manual', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({
-                student_id: sid,
-                subject_id: subId,
-                date: date,
-                status: newStatus,
-                method: 'manual',
-                remark: null
-            })
-        });
-        const data = await res.json();
-        if(data.success) {
-            pill.className = 'status-pill ' + newStatus.toUpperCase();
-            pill.innerText = newStatus.toUpperCase();
-            if(method) method.innerText = 'MANUAL';
-            if(remarkCell) remarkCell.innerHTML = `<span id="remark-text-${sid}" style="color:var(--t2); font-size:11px;">-</span>`;
-            if(approveBtn) approveBtn.setAttribute('data-remark', '');
-            updateStats();
-        } else {
-            alert(data.error || 'Failed to update attendance');
-        }
-    } catch(err) { alert('Failed to update attendance'); }
-}
-
-function updateStats() {
-    const directPresents = document.querySelectorAll('.status-pill.PRESENT').length;
-    const approveds = document.querySelectorAll('.status-pill.APPROVED').length;
-    const totalPresents = directPresents + approveds;
-    const absents = document.querySelectorAll('.status-pill.ABSENT').length;
-    const presEl = document.getElementById('presCount');
-    const absEl = document.getElementById('absCount');
-    const apprEl = document.getElementById('apprCount');
-    if(presEl) presEl.innerText = totalPresents;
-    if(absEl) absEl.innerText = absents;
-    if(apprEl) apprEl.innerText = approveds;
-}
-
 function exportData(type) {
     const sid = document.getElementById('subjectFilter').value;
     const date = document.getElementById('dateFilter').value;
@@ -550,96 +961,94 @@ async function startAsyncAttendance(formData) {
     msg.innerText = 'Uploading classroom photos to AI server...';
 
     try {
-        const res = await fetch('/teacher/mark-attendance-async', {
+        const response = await fetch('{{ url_for("teacher.mark_attendance_async") }}', {
             method: 'POST',
             body: formData
         });
-        const data = await res.json();
-        if(!data.success) {
+        const result = await response.json();
+
+        if(!response.ok) {
             modal.style.display = 'none';
-            alert('Error: ' + (data.error || 'Failed to start AI processing'));
+            alert(result.error || 'Failed to start attendance processing.');
             return;
         }
 
-        const jobId = data.job_id;
+        const jobId = result.job_id;
         pollJobStatus(jobId);
-    } catch(err) {
+    } catch (err) {
         modal.style.display = 'none';
-        alert('Network error: ' + err.message);
+        alert('Connection error while submitting classroom photos.');
     }
 }
 
 function pollJobStatus(jobId) {
+    const modal = document.getElementById('aiProgressModal');
     const bar = document.getElementById('aiProgressBar');
     const msg = document.getElementById('aiProgressMessage');
     const pct = document.getElementById('aiProgressPercent');
 
-    const timer = setInterval(async () => {
+    const interval = setInterval(async () => {
         try {
             const res = await fetch(`/teacher/attendance-job-status/${jobId}`);
+            if(!res.ok) {
+                clearInterval(interval);
+                modal.style.display = 'none';
+                alert('Job tracking failed.');
+                return;
+            }
             const data = await res.json();
-            if(data.success && data.job) {
-                const job = data.job;
+            const job = data.job;
+
+            if(job.progress !== undefined) {
                 bar.style.width = job.progress + '%';
                 pct.innerText = job.progress + '%';
-                msg.innerText = job.message;
-
-                if(job.status === 'completed') {
-                    clearInterval(timer);
-                    setTimeout(() => {
-                        if(job.result && job.result.redirect_url) {
-                            window.location.href = job.result.redirect_url;
-                        } else {
-                            window.location.reload();
-                        }
-                    }, 800);
-                } else if(job.status === 'failed') {
-                    clearInterval(timer);
-                    alert('Attendance processing failed: ' + (job.error || 'Unknown error'));
-                    document.getElementById('aiProgressModal').style.display = 'none';
-                }
             }
-        } catch(err) {
-            console.error('Polling error:', err);
+            if(job.message) {
+                msg.innerText = job.message;
+            }
+
+            if(job.status === 'completed') {
+                clearInterval(interval);
+                bar.style.width = '100%';
+                pct.innerText = '100%';
+                msg.innerText = 'Processing complete! Refreshing roster...';
+                setTimeout(() => {
+                    const sid = document.getElementById('subjectFilter').value;
+                    const date = document.getElementById('dateFilter').value;
+                    window.location.href = `/teacher/mark-attendance?subject_id=${sid}&date=${date}`;
+                }, 800);
+            } else if(job.status === 'failed') {
+                clearInterval(interval);
+                modal.style.display = 'none';
+                alert('Attendance processing failed: ' + (job.error || 'Unknown error'));
+            }
+        } catch (e) {
+            clearInterval(interval);
+            modal.style.display = 'none';
+            alert('Error polling attendance job status.');
         }
-    }, 700);
+    }, 1000);
 }
 
-// Handle Drag and Drop
-const dropZone = document.getElementById('dropZone');
-if(dropZone) {
-    ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(evt => {
-        dropZone.addEventListener(evt, e => {
-            e.preventDefault();
-            e.stopPropagation();
-        }, false);
-    });
-    dropZone.addEventListener('drop', e => {
-        const dt = e.dataTransfer;
-        const files = dt.files;
-        document.getElementById('classroomPhoto').files = files;
-        handleFileSelect(document.getElementById('classroomPhoto'));
-    });
-}
-
-// Initial stat update
-window.onload = updateStats;
+// =====================================================================
+// APPROVE ATTENDANCE (HACKATHON / OD / SPECIAL REASON) MODAL LOGIC
+// =====================================================================
 
 let currentApproveStudentId = null;
 
-function openApproveModal(sid, studentName, studentId, currentRemark) {
+function openApproveModal(sid, studentName, studentRegId, existingRemark) {
     currentApproveStudentId = sid;
     document.getElementById('approveStudentName').innerText = studentName;
-    document.getElementById('approveStudentId').innerText = 'ID: ' + studentId;
-    document.getElementById('approveComment').value = currentRemark || '';
-    
+    document.getElementById('approveStudentId').innerText = 'ID: ' + studentRegId;
+    document.getElementById('approveComment').value = existingRemark || '';
+
     const clearBtn = document.getElementById('clearApprovalBtn');
-    if (currentRemark && currentRemark.trim()) {
+    if (existingRemark && existingRemark.trim().length > 0) {
         clearBtn.style.display = 'inline-flex';
     } else {
         clearBtn.style.display = 'none';
     }
-    
+
     const modal = document.getElementById('modalApproveAttendance');
     modal.style.display = 'flex';
 }
@@ -658,16 +1067,20 @@ function setQuickReason(text) {
 
 async function submitApprovedAttendance() {
     if (!currentApproveStudentId) return;
+
     const comment = document.getElementById('approveComment').value.trim();
     if (!comment) {
-        alert('Please provide a comment/reason for approving attendance (e.g. In hackathon and all).');
+        alert('Please enter an approval reason/comment (e.g. Attending hackathon, OD, medical leave).');
         document.getElementById('approveComment').focus();
         return;
     }
 
     const subId = document.getElementById('subjectFilter').value;
     const date = document.getElementById('dateFilter').value;
-    if (!subId) { alert('Please select a subject first!'); return; }
+    if (!subId) {
+        alert('Please select a subject first!');
+        return;
+    }
 
     const submitBtn = document.getElementById('submitApproveBtn');
     const originalText = submitBtn.innerHTML;
@@ -690,11 +1103,17 @@ async function submitApprovedAttendance() {
         const data = await res.json();
         if (data.success) {
             const sid = currentApproveStudentId;
+            const control = document.getElementById('control-' + sid);
             const pill = document.getElementById('pill-' + sid);
             const method = document.getElementById('method-' + sid);
             const remarkCell = document.getElementById('remark-cell-' + sid);
             const approveBtn = document.getElementById('approve-btn-' + sid);
 
+            if (control) {
+                control.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+                const odBtn = control.querySelector('.seg-od');
+                if (odBtn) odBtn.classList.add('active');
+            }
             if (pill) {
                 pill.className = 'status-pill APPROVED';
                 pill.innerText = 'APPROVED (OD)';
@@ -703,13 +1122,10 @@ async function submitApprovedAttendance() {
                 method.innerText = 'APPROVED';
             }
             if (remarkCell) {
-                const escaped = comment.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-                const stName = document.getElementById('approveStudentName').innerText;
-                const stId = document.getElementById('approveStudentId').innerText.replace('ID: ', '');
                 remarkCell.innerHTML = `
-                    <div class="remark-badge" id="remark-text-${sid}" title="${escaped}" onclick="openApproveModal(${sid}, '${stName.replace(/'/g, "\\'")}', '${stId.replace(/'/g, "\\'")}', '${escaped.replace(/'/g, "\\'")}')">
-                        <i class="fas fa-comment-dots" style="color:#8b5cf6;"></i>
-                        <span>${escaped}</span>
+                    <div class="remark-badge" id="remark-text-${sid}" title="${escapeHtml(comment)}" onclick="openApproveModal(${sid}, document.getElementById('approveStudentName').innerText, document.getElementById('approveStudentId').innerText.replace('ID: ',''), '${escapeHtml(comment)}')">
+                        <i class="fas fa-award" style="color:#8b5cf6;"></i>
+                        <span>${escapeHtml(comment)}</span>
                     </div>
                 `;
             }
@@ -717,8 +1133,9 @@ async function submitApprovedAttendance() {
                 approveBtn.setAttribute('data-remark', comment);
             }
 
-            updateStats();
+            updateLiveMetrics();
             closeApproveModal();
+            showToast('✅ Attendance Approved for OD / Special Reason');
         } else {
             alert(data.error || 'Failed to approve attendance.');
         }
@@ -759,27 +1176,9 @@ async function clearApprovedAttendance() {
         const data = await res.json();
         if (data.success) {
             const sid = currentApproveStudentId;
-            const pill = document.getElementById('pill-' + sid);
-            const method = document.getElementById('method-' + sid);
-            const remarkCell = document.getElementById('remark-cell-' + sid);
-            const approveBtn = document.getElementById('approve-btn-' + sid);
-
-            if (pill) {
-                pill.className = 'status-pill ABSENT';
-                pill.innerText = 'ABSENT';
-            }
-            if (method) {
-                method.innerText = 'MANUAL';
-            }
-            if (remarkCell) {
-                remarkCell.innerHTML = `<span id="remark-text-${sid}" style="color:var(--t2); font-size:11px;">-</span>`;
-            }
-            if (approveBtn) {
-                approveBtn.setAttribute('data-remark', '');
-            }
-
-            updateStats();
+            setRowStatus(sid, 'absent');
             closeApproveModal();
+            showToast('Approval cleared; marked absent');
         } else {
             alert(data.error || 'Failed to clear approval.');
         }
@@ -790,6 +1189,11 @@ async function clearApprovedAttendance() {
         clearBtn.innerHTML = '<i class="fas fa-trash-alt"></i> Clear Approval';
         clearBtn.disabled = false;
     }
+}
+
+function escapeHtml(text) {
+    if (!text) return '';
+    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
 }
 </script>
 

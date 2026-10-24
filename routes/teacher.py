@@ -5,7 +5,7 @@ from models import (
     User, Class, Subject, Student, StudentTrainingImage, AttendanceRecord,
     ApprovalRequest, Department, ClassTeacherAssignment, SubjectTeacherAssignment,
     PhotoVerificationRequest, StudentPhotoSubmissionImage, PhotoReviewHistory,
-    Notification, AuditLog
+    Notification, AuditLog, TimetableEntry
 )
 from extensions import db
 from datetime import datetime, date, timedelta
@@ -137,15 +137,73 @@ def dashboard():
     ).group_by(AttendanceRecord.time_slot, AttendanceRecord.subject_id).count()
 
     is_approved = current_user.is_active_account
+    today_timetable = current_user.get_today_timetable() if hasattr(current_user, 'get_today_timetable') else []
 
     return render_template('teacher/dashboard.html', 
         subjects=subjects, 
         pending_req=pending_req,
         today_sessions=today_sessions,
+        today_timetable=today_timetable,
         weekly=json.dumps(weekly),
         weekly_by_sub=json.dumps(weekly_by_subject),
         subject_stats=json.dumps(subject_stats),
         is_approved=is_approved)
+
+
+@teacher_bp.route('/timetable')
+@login_required
+@teacher_required
+def timetable():
+    """Personal Timetable Console for particular teacher and faculty."""
+    days_order = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+    active_entries = current_user.get_personal_timetable() if hasattr(current_user, 'get_personal_timetable') else []
+
+    timetable_by_day = {day: [] for day in days_order}
+    for entry in active_entries:
+        if entry.day_of_week in timetable_by_day:
+            timetable_by_day[entry.day_of_week].append(entry)
+
+    today_name = datetime.utcnow().strftime('%A')
+    today_entries = timetable_by_day.get(today_name, [])
+
+    total_weekly_lectures = len(active_entries)
+    distinct_classes = len(set(e.class_id for e in active_entries))
+    distinct_subjects = len(set(e.subject_id for e in active_entries))
+
+    standard_periods = [
+        {'period': 1, 'time': '09:00 - 10:00'},
+        {'period': 2, 'time': '10:00 - 11:00'},
+        {'period': 3, 'time': '11:15 - 12:15'},
+        {'period': 'Lunch', 'time': '12:15 - 01:15', 'is_break': True},
+        {'period': 4, 'time': '01:15 - 02:15'},
+        {'period': 5, 'time': '02:15 - 03:15'},
+        {'period': 6, 'time': '03:15 - 04:15'},
+        {'period': 7, 'time': '04:15 - 05:00'},
+    ]
+
+    return render_template('teacher/personal_timetable.html',
+                           timetable_by_day=timetable_by_day,
+                           today_entries=today_entries,
+                           today_name=today_name,
+                           days_order=days_order,
+                           total_weekly_lectures=total_weekly_lectures,
+                           distinct_classes=distinct_classes,
+                           distinct_subjects=distinct_subjects,
+                           standard_periods=standard_periods)
+
+
+@teacher_bp.route('/api/my-timetable')
+@login_required
+@teacher_required
+def api_my_timetable():
+    """API returning active personal timetable entries for the teacher."""
+    day = request.args.get('day')
+    entries = current_user.get_personal_timetable(day=day) if hasattr(current_user, 'get_personal_timetable') else []
+    return jsonify({
+        'success': True,
+        'day': day or 'all',
+        'entries': [e.to_dict() for e in entries]
+    })
 
 @teacher_bp.route('/request-access', methods=['GET', 'POST'])
 @login_required
@@ -582,6 +640,8 @@ def mark_attendance():
 
     # Find slots for currently selected date
     current_slots = schedules_by_date.get(att_date_str, [])
+    selected_slot = request.args.get('slot') or request.args.get('time')
+    selected_topic = request.args.get('topic')
     subject = None
     student_data = []
     is_processed = False
@@ -593,11 +653,29 @@ def mark_attendance():
     if subject_id:
         subject = Subject.query.get(subject_id)
         if subject:
+            # Add timetable slots for this subject
+            tt_entries = TimetableEntry.query.filter_by(subject_id=subject.id, is_active=True).all()
+            for tte in tt_entries:
+                if tte.slot_label not in current_slots:
+                    current_slots.append(tte.slot_label)
+                if tte.time_range not in current_slots:
+                    current_slots.append(tte.time_range)
+
             students = Student.query.filter_by(class_id=subject.class_id).all()
             records = AttendanceRecord.query.filter_by(subject_id=subject_id, date=att_date).all()
             record_map = {r.student_id: r for r in records}
             
-            if records: is_processed = True
+            if records:
+                is_processed = True
+                if not selected_slot:
+                    existing_slot = next((r.time_slot for r in records if r.time_slot), None)
+                    if existing_slot:
+                        selected_slot = existing_slot
+                if not selected_topic:
+                    existing_topic = next((r.topic_covered for r in records if r.topic_covered), None)
+                    if existing_topic:
+                        selected_topic = existing_topic
+
             is_finalized = not is_window_valid # Lock if date is outside 3-day window
             
             present_students = []
@@ -617,7 +695,10 @@ def mark_attendance():
                     'confidence': conf,
                     'method': rec.method if rec else None,
                     'remark': rec.remark if rec else None,
-                    'is_finalized': is_finalized
+                    'is_finalized': is_finalized,
+                    'department_name': s.effective_department_name,
+                    'department_code': s.department_code,
+                    'roll_number': s.roll_number or s.student_id
                 })
 
             # Look for annotated session image
@@ -729,10 +810,14 @@ def mark_attendance():
         flash('Classroom images processed and attendance marked!' if not is_retry else 'Deep Scan completed with higher precision!', 'success')
         return redirect(url_for('teacher.mark_attendance', subject_id=subject_id, date=attendance_date))
 
+    departments = Department.query.all()
     return render_template('teacher/mark_attendance.html', 
                            approved_subjects=approved_subjects, 
                            approved_dates=approved_dates,
                            current_slots=current_slots,
+                           selected_slot=selected_slot,
+                           selected_topic=selected_topic,
+                           departments=departments,
                            subject=subject, 
                            student_data=student_data, 
                            att_date=att_date_str,
@@ -1224,6 +1309,124 @@ def mark_attendance_manual():
         'status': status,
         'method': effective_method,
         'remark': remark
+    })
+
+
+@teacher_bp.route('/api/mark-attendance-bulk', methods=['POST'])
+@login_required
+@teacher_required
+def mark_attendance_bulk():
+    """
+    CyberVidya Bulk Attendance Marking API:
+    Supports 1-click 'Mark All Present', 'Mark All Absent', or full roster roll-call saving.
+    Includes lecture slot, topic covered, and OD/Hackathon remarks.
+    """
+    data = request.json or {}
+    sub_id = data.get('subject_id')
+    date_str = data.get('date')
+    slot = data.get('slot') or data.get('period')
+    topic_covered = data.get('topic_covered', '').strip() if data.get('topic_covered') else None
+    records_list = data.get('records', [])
+
+    if not sub_id or not date_str:
+        return jsonify({'error': 'Missing subject_id or date.'}), 400
+
+    subject = Subject.query.get(sub_id)
+    if not subject:
+        return jsonify({'error': 'Subject not found.'}), 404
+
+    # Authorization Check: Privileged (admin/HOD), assigned subject teacher, or active class teacher
+    is_privileged = getattr(current_user, 'role', '') in ('admin', 'principal', 'hod')
+    is_assigned = (subject.teacher_id == current_user.id) or \
+        bool(SubjectTeacherAssignment.query.filter_by(subject_id=sub_id, teacher_id=current_user.id, is_active=True).first()) or \
+        bool(ApprovalRequest.query.filter_by(teacher_id=current_user.id, subject_id=sub_id, status='approved').first())
+    is_ct = bool(ClassTeacherAssignment.query.filter_by(class_id=subject.class_id, teacher_id=current_user.id, is_active=True).first())
+
+    if not (is_privileged or is_assigned or is_ct):
+        return jsonify({'error': 'Unauthorized: You are not authorized to mark attendance for this subject.'}), 403
+
+    today_date = datetime.now().date()
+    min_window = today_date - timedelta(days=3)
+    max_window = today_date
+    try:
+        att_date = datetime.strptime(date_str, '%Y-%m-%d').date()
+    except Exception:
+        return jsonify({'error': 'Invalid date format. Expected YYYY-MM-DD.'}), 400
+
+    if not (min_window <= att_date <= max_window):
+        return jsonify({'error': 'Attendance window closed. Marking is restricted to the 3-day window.'}), 403
+
+    updated_count = 0
+    present_count = 0
+    absent_count = 0
+    od_count = 0
+
+    for item in records_list:
+        sid = item.get('student_id')
+        if not sid:
+            continue
+        status = item.get('status', 'absent')
+        remark = item.get('remark', '').strip() if item.get('remark') else None
+        method = 'approved' if remark else 'cybervidya_manual'
+
+        if status == 'present':
+            present_count += 1
+        else:
+            absent_count += 1
+        if remark:
+            od_count += 1
+
+        existing = AttendanceRecord.query.filter_by(student_id=sid, subject_id=sub_id, date=att_date).first()
+        if existing:
+            existing.status = status
+            existing.method = method
+            existing.remark = remark
+            existing.is_manual_override = True
+            existing.marked_by = current_user.id
+            if slot:
+                existing.time_slot = slot
+            if topic_covered:
+                existing.topic_covered = topic_covered
+        else:
+            new_rec = AttendanceRecord(
+                student_id=sid,
+                subject_id=sub_id,
+                date=att_date,
+                status=status,
+                method=method,
+                remark=remark,
+                is_manual_override=True,
+                marked_by=current_user.id,
+                time_slot=slot,
+                topic_covered=topic_covered
+            )
+            db.session.add(new_rec)
+        updated_count += 1
+
+    db.session.commit()
+
+    # Record system audit trail
+    try:
+        from models import AuditLog
+        log = AuditLog(
+            user_id=current_user.id,
+            action='CYBERVIDYA_ATTENDANCE_MARKED',
+            target_entity='AttendanceRecord',
+            details=f"CyberVidya attendance marked for subject ID {sub_id} ({subject.name}) on {date_str}. Total: {updated_count}, Present: {present_count}, Absent: {absent_count}, OD: {od_count}."
+        )
+        db.session.add(log)
+        db.session.commit()
+    except Exception:
+        pass
+
+    return jsonify({
+        'success': True,
+        'total_updated': updated_count,
+        'present_count': present_count,
+        'absent_count': absent_count,
+        'od_count': od_count,
+        'topic_covered': topic_covered,
+        'slot': slot
     })
 
 

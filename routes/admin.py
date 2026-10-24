@@ -176,6 +176,34 @@ def add_class():
     flash(f'Division "{section}" added to {dept.name}.', 'success')
     return redirect(url_for('admin.staff_log'))
 
+@admin_bp.route('/allot-class-department', methods=['POST'])
+@login_required
+@admin_required
+def allot_class_department():
+    """Allots or transfers a class under a specific department, syncing students and timetable."""
+    class_id = request.form.get('class_id', type=int)
+    dept_id = request.form.get('department_id', type=int)
+    if not class_id or not dept_id:
+        flash('Class and target Department are required.', 'error')
+        return redirect(url_for('admin.staff_log'))
+
+    cls = Class.query.get_or_404(class_id)
+    target_dept = Department.query.get_or_404(dept_id)
+    cls.department_id = target_dept.id
+
+    # Sync all students of this class to this department
+    for st in cls.students:
+        st.department_id = target_dept.id
+
+    # Sync timetable entries of this class to this department
+    from models import TimetableEntry
+    for tte in TimetableEntry.query.filter_by(class_id=cls.id).all():
+        tte.department_id = target_dept.id
+
+    db.session.commit()
+    flash(f'Class "{cls.full_name}" successfully allotted under department "{target_dept.name}".', 'success')
+    return redirect(url_for('admin.staff_log'))
+
 @admin_bp.route('/delete_class/<int:id>', methods=['POST'])
 @login_required
 @admin_required
@@ -308,9 +336,17 @@ def add_subject():
 @admin_required
 def student_registration():
     active_tab = request.args.get('tab', 'pending')
+    dept_id = request.args.get('dept_id', type=int)
     classes = Class.query.all()
+    departments = Department.query.order_by(Department.name.asc()).all()
     pending_students = PendingStudent.query.filter_by(status='pending').order_by(PendingStudent.created_at.desc()).all()
-    verified_students = Student.query.order_by(Student.created_at.desc()).all()
+
+    verified_q = Student.query
+    if dept_id:
+        class_ids_in_dept = [c.id for c in classes if c.department_id == dept_id]
+        verified_q = verified_q.filter(or_(Student.department_id == dept_id, Student.class_id.in_(class_ids_in_dept or [0])))
+
+    verified_students = verified_q.order_by(Student.created_at.desc()).all()
     rejected_students = PendingStudent.query.filter_by(status='rejected').order_by(PendingStudent.verified_at.desc()).all()
 
     pending_count = len(pending_students)
@@ -320,6 +356,8 @@ def student_registration():
     return render_template('admin/student_registration.html',
         active_tab=active_tab,
         classes=classes,
+        departments=departments,
+        selected_dept_id=dept_id,
         pending_students=pending_students,
         verified_students=verified_students,
         rejected_students=rejected_students,
@@ -536,7 +574,7 @@ def verify_student(id):
         return redirect(url_for('admin.student_registration', tab='pending'))
 
     try:
-        # 1. Create active Student record
+        assigned_cls = Class.query.get(class_id)
         student = Student(
             student_id=reg_number,
             registration_number=reg_number,
@@ -544,6 +582,7 @@ def verify_student(id):
             name=pending.name,
             branch=pending.branch,
             class_id=class_id,
+            department_id=assigned_cls.department_id if assigned_cls else None,
             email=email_clean,
             phone=phone_clean,
             address=pending.address

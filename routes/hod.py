@@ -990,6 +990,7 @@ def verify_student(pending_id):
             name=pending.name,
             branch=pending.branch,
             class_id=target_class.id,
+            department_id=target_class.department_id,
             email=email_clean,
             phone=phone_clean,
             address=pending.address

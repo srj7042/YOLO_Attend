@@ -1,0 +1,616 @@
+{% extends "base.html" %}
+{% block title %}Personal Timetable & Schedule — SmartAttend{% endblock %}
+
+{% block content %}
+<style>
+/* Personal Timetable Styles */
+.tt-header {
+    background: var(--glass);
+    border: 1px solid var(--b0);
+    border-radius: 20px;
+    padding: 24px 28px;
+    margin-bottom: 24px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 20px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.04);
+}
+.tt-user-info {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+.tt-avatar {
+    width: 58px;
+    height: 58px;
+    border-radius: 16px;
+    background: linear-gradient(135deg, var(--brand), var(--accent));
+    color: white;
+    font-size: 24px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 8px 20px rgba(108, 99, 255, 0.25);
+}
+.tt-name {
+    font-family: var(--font-heading);
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--t0);
+    margin-bottom: 4px;
+}
+.tt-meta-chips {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+.tt-chip {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 10px;
+    border-radius: 14px;
+    background: var(--bg2);
+    color: var(--t1);
+    border: 1px solid var(--b0);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+.tt-chip.dept {
+    background: rgba(108, 99, 255, 0.12);
+    color: var(--brand);
+    border-color: rgba(108, 99, 255, 0.25);
+}
+.tt-chip.emp {
+    background: rgba(6, 182, 212, 0.12);
+    color: var(--cyan);
+    border-color: rgba(6, 182, 212, 0.25);
+}
+
+.tt-stats-bar {
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+.tt-stat-card {
+    background: var(--bg1);
+    border: 1px solid var(--b0);
+    border-radius: 14px;
+    padding: 12px 18px;
+    min-width: 110px;
+    text-align: center;
+}
+.tt-stat-val {
+    font-family: var(--font-heading);
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--t0);
+    line-height: 1;
+    margin-bottom: 4px;
+}
+.tt-stat-lbl {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--t2);
+    letter-spacing: 0.5px;
+}
+
+/* Today's Schedule Banner */
+.today-banner {
+    background: linear-gradient(135deg, rgba(108, 99, 255, 0.08), rgba(99, 102, 241, 0.03));
+    border: 1px solid rgba(108, 99, 255, 0.22);
+    border-radius: 20px;
+    padding: 24px;
+    margin-bottom: 28px;
+    box-shadow: 0 12px 32px rgba(108, 99, 255, 0.05);
+}
+.tb-title-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 18px;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+.tb-title {
+    font-family: var(--font-heading);
+    font-size: 18px;
+    font-weight: 800;
+    color: var(--t0);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.today-badge {
+    background: #2DA84F;
+    color: white;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 3px 10px;
+    border-radius: 20px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.today-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+    gap: 16px;
+}
+.today-lecture-card {
+    background: var(--bg0);
+    border: 1px solid var(--b0);
+    border-radius: 16px;
+    padding: 18px;
+    position: relative;
+    transition: transform 0.2s, box-shadow 0.2s;
+    border-left: 4px solid var(--brand);
+}
+.today-lecture-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 24px rgba(0,0,0,0.06);
+    border-color: var(--brand);
+}
+.tlc-period {
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    color: var(--brand);
+    margin-bottom: 6px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+.tlc-subject {
+    font-family: var(--font-heading);
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--t0);
+    margin-bottom: 6px;
+}
+.tlc-class {
+    font-size: 12.5px;
+    color: var(--t1);
+    font-weight: 600;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.tlc-room {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: var(--bg2);
+    border: 1px solid var(--b0);
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--t2);
+}
+.btn-mark-att {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    padding: 9px 14px;
+    background: linear-gradient(135deg, var(--brand), var(--accent));
+    color: white;
+    border-radius: 10px;
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none;
+    transition: all 0.2s;
+    margin-top: 14px;
+}
+.btn-mark-att:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px rgba(108, 99, 255, 0.35);
+}
+
+/* Day Tabs & Weekly Timetable Grid */
+.tt-controls {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 18px;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+.day-tabs {
+    display: flex;
+    gap: 6px;
+    background: var(--bg1);
+    padding: 4px;
+    border-radius: 12px;
+    border: 1px solid var(--b0);
+    overflow-x: auto;
+    max-width: 100%;
+}
+.day-tab {
+    padding: 8px 16px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--t2);
+    cursor: pointer;
+    border: none;
+    background: transparent;
+    transition: all 0.2s;
+    white-space: nowrap;
+}
+.day-tab:hover {
+    color: var(--t0);
+}
+.day-tab.active {
+    background: var(--brand);
+    color: white;
+    box-shadow: 0 4px 12px rgba(108, 99, 255, 0.3);
+}
+
+.view-toggle {
+    display: flex;
+    gap: 6px;
+}
+.btn-view-opt {
+    padding: 8px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--b0);
+    background: var(--bg1);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--t1);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.2s;
+}
+.btn-view-opt:hover {
+    background: var(--bg2);
+    color: var(--t0);
+}
+.btn-view-opt.active {
+    background: var(--b1);
+    color: var(--t0);
+    border-color: var(--brand);
+}
+
+/* Weekly Table Grid */
+.tt-grid-container {
+    background: var(--bg1);
+    border: 1px solid var(--b0);
+    border-radius: 20px;
+    overflow: hidden;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.04);
+    margin-bottom: 30px;
+}
+.tt-grid-table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 860px;
+}
+.tt-grid-table th {
+    background: var(--bg2);
+    padding: 14px 16px;
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--t1);
+    border-bottom: 1px solid var(--b0);
+    border-right: 1px solid var(--b0);
+    text-align: center;
+}
+.tt-grid-table th:first-child {
+    text-align: left;
+    width: 130px;
+}
+.tt-grid-table td {
+    padding: 12px;
+    border-bottom: 1px solid var(--b0);
+    border-right: 1px solid var(--b0);
+    vertical-align: top;
+    min-height: 90px;
+    background: var(--bg0);
+    position: relative;
+}
+.tt-grid-table tr:hover td {
+    background: rgba(108, 99, 255, 0.015);
+}
+.period-time-cell {
+    background: var(--bg2) !important;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--t0);
+    width: 130px;
+}
+.period-label {
+    font-weight: 800;
+    font-size: 13px;
+    color: var(--brand);
+    display: block;
+    margin-bottom: 2px;
+}
+.period-hours {
+    font-size: 11px;
+    color: var(--t2);
+    font-family: var(--font-mono);
+}
+
+.tt-slot-card {
+    background: var(--bg1);
+    border: 1px solid var(--b0);
+    border-radius: 12px;
+    padding: 10px 12px;
+    border-left: 3px solid var(--brand);
+    transition: all 0.2s;
+    cursor: pointer;
+    margin-bottom: 6px;
+}
+.tt-slot-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px rgba(0,0,0,0.08);
+    border-color: var(--brand);
+}
+.slot-subject {
+    font-weight: 800;
+    font-size: 12.5px;
+    color: var(--t0);
+    line-height: 1.3;
+    margin-bottom: 3px;
+}
+.slot-class {
+    font-size: 11px;
+    color: var(--t1);
+    font-weight: 600;
+    margin-bottom: 4px;
+}
+.slot-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 10px;
+    color: var(--t2);
+}
+.slot-action-btn {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--brand);
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(108, 99, 255, 0.08);
+}
+.slot-action-btn:hover {
+    background: rgba(108, 99, 255, 0.2);
+}
+
+.lunch-break-row td {
+    background: rgba(245, 158, 11, 0.05) !important;
+    text-align: center;
+    color: #F59E0B;
+    font-weight: 800;
+    font-size: 12px;
+    padding: 10px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+}
+
+@media print {
+    aside, .topbar, .tt-controls, .btn-mark-att, .export-group { display: none !important; }
+    .main { margin: 0 !important; padding: 0 !important; width: 100% !important; }
+    .tt-grid-container { box-shadow: none !important; border: 1px solid #ccc !important; }
+}
+</style>
+
+<!-- Timetable Header with Faculty Profile & Stats -->
+<div class="tt-header">
+    <div class="tt-user-info">
+        <div class="tt-avatar">
+            {{ current_user.name[:1] if current_user.name else 'T' }}
+        </div>
+        <div>
+            <div class="tt-name">{{ current_user.name }}</div>
+            <div class="tt-meta-chips">
+                <span class="tt-chip dept"><i class="fas fa-building-columns"></i> {{ current_user.department or 'Academic Department' }}</span>
+                <span class="tt-chip emp"><i class="fas fa-id-badge"></i> {{ current_user.employee_id or 'FACULTY' }}</span>
+                <span class="tt-chip"><i class="fas fa-award"></i> {{ current_user.designation or 'Faculty Member' }}</span>
+                {% if current_user.is_class_teacher %}
+                <span class="tt-chip" style="background:rgba(45, 168, 79, 0.12); color:#2DA84F; border-color:rgba(45,168,79,0.3);">
+                    <i class="fas fa-user-shield"></i> Class Teacher
+                </span>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="tt-stats-bar">
+        <div class="tt-stat-card">
+            <div class="tt-stat-val" style="color:var(--brand);">{{ total_weekly_lectures }}</div>
+            <div class="tt-stat-lbl">Weekly Lectures</div>
+        </div>
+        <div class="tt-stat-card">
+            <div class="tt-stat-val" style="color:#2DA84F;">{{ today_entries|length }}</div>
+            <div class="tt-stat-lbl">Today's Classes</div>
+        </div>
+        <div class="tt-stat-card">
+            <div class="tt-stat-val" style="color:var(--cyan);">{{ distinct_classes }}</div>
+            <div class="tt-stat-lbl">Classes Allotted</div>
+        </div>
+        <div class="tt-stat-card">
+            <div class="tt-stat-val" style="color:#8b5cf6;">{{ distinct_subjects }}</div>
+            <div class="tt-stat-lbl">Subjects</div>
+        </div>
+    </div>
+</div>
+
+<!-- Today's Schedule Live Banner -->
+<div class="today-banner">
+    <div class="tb-title-row">
+        <div class="tb-title">
+            <i class="fas fa-calendar-day" style="color:var(--brand);"></i>
+            <span>Today's Personal Schedule</span>
+            <span class="today-badge">{{ today_name }}</span>
+        </div>
+        <div style="font-size:13px; color:var(--t2); font-weight:600;">
+            <i class="fas fa-clock"></i> Live Lecture Queue
+        </div>
+    </div>
+
+    {% if today_entries %}
+    <div class="today-cards-grid">
+        {% for entry in today_entries %}
+        <div class="today-lecture-card">
+            <div class="tlc-period">
+                <span><i class="fas fa-hourglass-start"></i> Period {{ entry.period_number }}</span>
+                <span style="font-family:var(--font-mono); color:var(--t2); font-size:11px;">{{ entry.start_time }} - {{ entry.end_time }}</span>
+            </div>
+            <div class="tlc-subject">
+                {{ entry.subject.name if entry.subject else 'Subject' }}
+                {% if entry.subject and entry.subject.code %}
+                <span style="font-size:12px; color:var(--t2); font-weight:500;">({{ entry.subject.code }})</span>
+                {% endif %}
+            </div>
+            <div class="tlc-class">
+                <i class="fas fa-chalkboard"></i>
+                <span>{{ entry.class_ref.full_name if entry.class_ref else 'Class' }}</span>
+                <span style="color:var(--t2); font-size:11px;">• {{ entry.department.name if entry.department else '' }}</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <span class="tlc-room">
+                    <i class="fas fa-location-dot"></i> {{ entry.room_number or 'Classroom' }}
+                </span>
+                <span style="font-size:11px; font-weight:700; color:var(--brand);">
+                    Scheduled
+                </span>
+            </div>
+            <a href="{{ url_for('teacher.mark_attendance', subject_id=entry.subject_id, slot=entry.slot_label) }}" class="btn-mark-att">
+                <i class="fas fa-camera"></i> Mark Attendance (CyberVidya / AI)
+            </a>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div style="background:var(--bg0); border:1px dashed var(--b1); border-radius:14px; padding:28px; text-align:center; color:var(--t2);">
+        <i class="fas fa-mug-hot" style="font-size:32px; color:var(--brand); margin-bottom:10px; display:block; opacity:0.8;"></i>
+        <div style="font-weight:700; font-size:15px; color:var(--t0); margin-bottom:4px;">No Scheduled Lectures for Today ({{ today_name }})</div>
+        <div style="font-size:12px;">You do not have any periods allotted for today. Check the full weekly timetable below.</div>
+    </div>
+    {% endif %}
+</div>
+
+<!-- Controls: Day Filter Tabs & Print -->
+<div class="tt-controls">
+    <div class="day-tabs">
+        <button class="day-tab active" onclick="filterDay('all', this)">Full Week</button>
+        <button class="day-tab" onclick="filterDay('{{ today_name }}', this)">Today ({{ today_name }})</button>
+        {% for d in days_order %}
+        <button class="day-tab" onclick="filterDay('{{ d }}', this)">{{ d }}</button>
+        {% endfor %}
+    </div>
+
+    <div class="view-toggle">
+        <button class="btn-view-opt" onclick="window.print()"><i class="fas fa-print"></i> Print Schedule</button>
+        <a href="{{ url_for('teacher.mark_attendance') }}" class="btn-view-opt" style="background:linear-gradient(135deg, var(--brand), var(--accent)); color:white; border:none; text-decoration:none;">
+            <i class="fas fa-clipboard-check"></i> Attendance Console
+        </a>
+    </div>
+</div>
+
+<!-- Full Weekly Timetable Grid -->
+<div class="tt-grid-container" id="weekGridSection">
+    <div style="overflow-x:auto;">
+        <table class="tt-grid-table">
+            <thead>
+                <tr>
+                    <th>Period / Time</th>
+                    {% for d in days_order %}
+                    <th class="col-day col-day-{{ d }}" {% if d == today_name %}style="background:rgba(108, 99, 255, 0.12); color:var(--brand); border-bottom:2px solid var(--brand);"{% endif %}>
+                        {{ d }}
+                        {% if d == today_name %}
+                        <span style="font-size:9px; background:var(--brand); color:white; padding:1px 6px; border-radius:10px; margin-left:4px;">TODAY</span>
+                        {% endif %}
+                    </th>
+                    {% endfor %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for p in standard_periods %}
+                    {% if p.is_break %}
+                    <tr class="lunch-break-row">
+                        <td class="period-time-cell">
+                            <span class="period-label" style="color:#F59E0B;">LUNCH</span>
+                            <span class="period-hours">{{ p.time }}</span>
+                        </td>
+                        <td colspan="6" style="text-align:center; font-weight:800; font-size:12px; color:#F59E0B; letter-spacing:2px;">
+                            ☕ LUNCH BREAK &amp; FACULTY RECESS ({{ p.time }})
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td class="period-time-cell">
+                            <span class="period-label">Period {{ p.period }}</span>
+                            <span class="period-hours">{{ p.time }}</span>
+                        </td>
+                        {% for d in days_order %}
+                        <td class="col-day col-day-{{ d }}" {% if d == today_name %}style="background:rgba(108, 99, 255, 0.02);"{% endif %}>
+                            {% set matched = [] %}
+                            {% for e in timetable_by_day[d] %}
+                                {% if e.period_number == p.period %}
+                                    <div class="tt-slot-card" onclick="location.href='{{ url_for('teacher.mark_attendance', subject_id=e.subject_id, slot=e.slot_label) }}'" title="Click to open attendance marking">
+                                        <div class="slot-subject">{{ e.subject.name if e.subject else 'Subject' }}</div>
+                                        <div class="slot-class"><i class="fas fa-users" style="font-size:10px;"></i> {{ e.class_ref.full_name if e.class_ref else 'Class' }}</div>
+                                        <div class="slot-foot">
+                                            <span><i class="fas fa-door-open"></i> {{ e.room_number or 'TBD' }}</span>
+                                            <span class="slot-action-btn"><i class="fas fa-check"></i> Mark</span>
+                                        </div>
+                                    </div>
+                                    {% set _ = matched.append(1) %}
+                                {% endif %}
+                            {% endfor %}
+                            {% if not matched %}
+                                <div style="height:100%; min-height:45px; display:flex; align-items:center; justify-content:center; color:var(--t2); font-size:11px; opacity:0.35;">
+                                    — Free —
+                                </div>
+                            {% endif %}
+                        </td>
+                        {% endfor %}
+                    </tr>
+                    {% endif %}
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+function filterDay(day, btn) {
+    document.querySelectorAll('.day-tab').forEach(b => b.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+
+    const allDayCols = document.querySelectorAll('.col-day');
+    if (day === 'all') {
+        allDayCols.forEach(col => col.style.display = '');
+    } else {
+        allDayCols.forEach(col => {
+            if (col.classList.contains('col-day-' + day)) {
+                col.style.display = '';
+            } else {
+                col.style.display = 'none';
+            }
+        });
+    }
+}
+</script>
+{% endblock %}

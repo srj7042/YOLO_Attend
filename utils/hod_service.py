@@ -87,18 +87,20 @@ def is_faculty_in_hod_scope(target_faculty, user):
     return fac_dept == hod_dept.name.lower() or fac_dept == hod_dept.code.lower()
 
 def is_student_in_hod_scope(target_student, user):
-    """Verifies that a student belongs to a class in the HOD's authorized department."""
+    """Verifies that a student belongs to the HOD's authorized department."""
     if not target_student:
         return False
     st_obj = Student.query.get(target_student) if isinstance(target_student, int) else target_student
     if not st_obj:
         return False
-    if st_obj.class_ref:
-        return is_class_in_hod_scope(st_obj.class_ref, user)
-    # If unassigned to a class, check branch against department code/name
     hod_dept = get_hod_department(user)
     if not hod_dept:
         return False
+    if getattr(st_obj, 'department_id', None) and st_obj.department_id == hod_dept.id:
+        return True
+    if st_obj.class_ref:
+        return is_class_in_hod_scope(st_obj.class_ref, user)
+    # If unassigned to a class, check branch against department code/name
     br = (st_obj.branch or '').strip().lower()
     return br in hod_dept.code.lower() or br in hod_dept.name.lower()
 

@@ -55,7 +55,7 @@ def run_safe_migrations(app=None):
             else:
                 print("  [Migration] 'classes.is_active' already exists.")
 
-        # 3. Check & Add 'remark' to 'attendance_records' table
+        # 3. Check & Add 'remark' & 'topic_covered' to 'attendance_records' table
         if 'attendance_records' in existing_tables:
             att_cols = [c['name'] for c in inspector.get_columns('attendance_records')]
             if 'remark' not in att_cols:
@@ -66,11 +66,52 @@ def run_safe_migrations(app=None):
             else:
                 print("  [Migration] 'attendance_records.remark' already exists.")
 
-        # 4. Create any missing tables (e.g. class_teacher_assignments, subject_teacher_assignments)
-        db.create_all()
-        print("  [Migration] Verified assignment tables.")
+            if 'topic_covered' not in att_cols:
+                with db.engine.connect() as conn:
+                    conn.execute(text("ALTER TABLE attendance_records ADD COLUMN topic_covered VARCHAR(255)"))
+                    conn.commit()
+                print("  [Migration] Added 'topic_covered' column to 'attendance_records' table.")
+            else:
+                print("  [Migration] 'attendance_records.topic_covered' already exists.")
 
-        # 4. Backfill existing Subject.teacher_id into subject_teacher_assignments
+        # 4. Check & Add 'department_id' to 'students' table
+        if 'students' in existing_tables:
+            st_cols = [c['name'] for c in inspector.get_columns('students')]
+            if 'department_id' not in st_cols:
+                with db.engine.connect() as conn:
+                    conn.execute(text("ALTER TABLE students ADD COLUMN department_id INTEGER REFERENCES departments(id)"))
+                    conn.commit()
+                print("  [Migration] Added 'department_id' column to 'students' table.")
+            else:
+                print("  [Migration] 'students.department_id' already exists.")
+
+        # 5. Create any missing tables (e.g. timetable_entries, assignments)
+        db.create_all()
+        print("  [Migration] Verified assignment & timetable tables.")
+
+        # 6. Backfill existing students' department_id from class_ref
+        try:
+            from models import Student, Department
+            unlinked_students = Student.query.filter(Student.department_id.is_(None)).all()
+            if unlinked_students:
+                dept_map = {d.code.upper(): d.id for d in Department.query.all()}
+                dept_map.update({d.name.upper(): d.id for d in Department.query.all()})
+                synced_count = 0
+                for st in unlinked_students:
+                    if st.class_ref and st.class_ref.department_id:
+                        st.department_id = st.class_ref.department_id
+                        synced_count += 1
+                    elif st.branch and st.branch.upper() in dept_map:
+                        st.department_id = dept_map[st.branch.upper()]
+                        synced_count += 1
+                if synced_count > 0:
+                    db.session.commit()
+                    print(f"  [Migration] Synced department_id for {synced_count} existing students.")
+        except Exception as e:
+            db.session.rollback()
+            print(f"  [Migration Student Dept Sync Notice] {e}")
+
+        # 7. Backfill existing Subject.teacher_id into subject_teacher_assignments
         try:
             subjects_with_teacher = Subject.query.filter(Subject.teacher_id.isnot(None)).all()
             backfilled_count = 0
@@ -99,13 +140,67 @@ def run_safe_migrations(app=None):
                 print("  [Migration] Subject teacher assignments up to date.")
         except Exception as e:
             db.session.rollback()
-        # 5. Verify & create Photo Verification and Notification tables
+
+        # 8. Seed standard demo timetable slots if empty
+        try:
+            from models import TimetableEntry, User, Class
+            if TimetableEntry.query.count() == 0:
+                teacher = User.query.filter_by(role='teacher').first()
+                cls = Class.query.first()
+                if teacher and cls and cls.subjects:
+                    subj = cls.subjects[0]
+                    days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
+                    time_slots = [
+                        (1, '09:00', '10:00', 'Room 301'),
+                        (2, '10:00', '11:00', 'Room 301'),
+                        (3, '11:15', '12:15', 'AI Lab 1'),
+                        (4, '13:15', '14:15', 'Lab 2'),
+                        (5, '14:15', '15:15', 'Room 302'),
+                    ]
+                    for idx, day in enumerate(days):
+                        slot = time_slots[idx % len(time_slots)]
+                        entry = TimetableEntry(
+                            department_id=cls.department_id,
+                            class_id=cls.id,
+                            subject_id=subj.id,
+                            teacher_id=teacher.id,
+                            day_of_week=day,
+                            period_number=slot[0],
+                            start_time=slot[1],
+                            end_time=slot[2],
+                            room_number=slot[3],
+                            academic_year='2026-2027',
+                            is_active=True
+                        )
+                        db.session.add(entry)
+                    db.session.commit()
+                    print("  [Migration] Seeded baseline weekly timetable entries for demo faculty.")
+        except Exception as ex:
+            db.session.rollback()
+            print(f"  [Migration Timetable Seeding Notice] {ex}")
+
+        # 9. Verify & create Photo Verification and Notification tables
         db.create_all()
         inspector = inspect(db.engine)
         new_tables = inspector.get_table_names()
 
         # Create helpful indexes if not already present
         with db.engine.connect() as conn:
+            if 'students' in new_tables:
+                try:
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS idx_student_department ON students (department_id)"))
+                    conn.commit()
+                except Exception:
+                    pass
+
+            if 'timetable_entries' in new_tables:
+                try:
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS idx_tte_teacher_day ON timetable_entries (teacher_id, day_of_week, is_active)"))
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS idx_tte_class_day ON timetable_entries (class_id, day_of_week, period_number)"))
+                    conn.commit()
+                except Exception:
+                    pass
+
             if 'photo_verification_requests' in new_tables:
                 try:
                     conn.execute(text("CREATE INDEX IF NOT EXISTS idx_pvr_student_status ON photo_verification_requests (student_id, status)"))
@@ -135,7 +230,7 @@ def run_safe_migrations(app=None):
                 except Exception as ex:
                     print(f"  [Migration Index Notice] notifications index: {ex}")
 
-        print("  [Migration] Verified photo verification & notification tables.")
+        print("  [Migration] Verified photo verification, notification & timetable indexes.")
         print("✅ Safe migrations completed successfully.")
 
 def rollback_photo_verification_migrations(app=None):

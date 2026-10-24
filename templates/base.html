@@ -315,6 +315,7 @@ tr:last-child td{border-bottom:none}tr:hover td{background:rgba(91,45,142,.04);c
 
     {% else %}
     <a href="{{ url_for('teacher.dashboard') }}" class="nav-item {% if request.endpoint == 'teacher.dashboard' %}active{% endif %}"><i class="fas fa-gauge-high"></i> <span>Dashboard</span></a>
+    <a href="{{ url_for('teacher.timetable') }}" class="nav-item {% if request.endpoint == 'teacher.timetable' %}active{% endif %}"><i class="fas fa-calendar-days"></i> <span>Personal Timetable</span></a>
     <a href="{{ url_for('teacher.photo_verifications') }}" class="nav-item {% if request.endpoint in ['teacher.photo_verifications', 'teacher.photo_verification_detail'] %}active{% endif %}">
       <i class="fas fa-id-card-clip"></i> <span>Photo Review Requests</span>
       {% set pprc = pending_photo_reviews_count|default(0) %}

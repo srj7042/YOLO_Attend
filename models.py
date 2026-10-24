@@ -87,6 +87,19 @@ class User(UserMixin, db.Model):
     def active_class_teacher_classes(self):
         return [a.class_ref for a in getattr(self, 'class_teacher_assignments', []) if a.is_active and a.class_ref]
 
+    def get_personal_timetable(self, day=None):
+        """Returns the teacher's active personal timetable entries ordered by period."""
+        from models import TimetableEntry
+        q = TimetableEntry.query.filter_by(teacher_id=self.id, is_active=True)
+        if day:
+            q = q.filter_by(day_of_week=day)
+        return q.order_by(TimetableEntry.period_number.asc(), TimetableEntry.start_time.asc()).all()
+
+    def get_today_timetable(self):
+        """Returns the teacher's scheduled timetable entries for the current weekday."""
+        day_name = datetime.utcnow().strftime('%A')
+        return self.get_personal_timetable(day=day_name)
+
 
 class Role(db.Model):
     __tablename__ = 'roles'
@@ -275,6 +288,7 @@ class Student(db.Model):
     name = db.Column(db.String(120), nullable=False)
     branch = db.Column(db.String(50)) # 'AIML', 'Computer', 'IT'
     class_id = db.Column(db.Integer, db.ForeignKey('classes.id'), nullable=False)
+    department_id = db.Column(db.Integer, db.ForeignKey('departments.id', ondelete='SET NULL'), nullable=True, index=True)
     email = db.Column(db.String(120), unique=True)
     phone = db.Column(db.String(20), unique=True)
     address = db.Column(db.String(250))  # Full address field (City, State)
@@ -283,8 +297,27 @@ class Student(db.Model):
     training_status = db.Column(db.String(30), default='Not Trained')  # 'Not Trained', 'Training', 'Trained'
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
+    department = db.relationship('Department', foreign_keys=[department_id], backref=db.backref('students', lazy=True))
     attendance_records = db.relationship('AttendanceRecord', backref='student', lazy=True, cascade="all, delete-orphan")
     training_images = db.relationship('StudentTrainingImage', backref='student', lazy=True, cascade="all, delete-orphan")
+
+    @property
+    def effective_department(self):
+        if self.department:
+            return self.department
+        if self.class_ref and self.class_ref.department:
+            return self.class_ref.department
+        return None
+
+    @property
+    def effective_department_name(self):
+        dept = self.effective_department
+        return dept.name if dept else (self.branch or 'General')
+
+    @property
+    def department_code(self):
+        dept = self.effective_department
+        return dept.code if dept else (self.branch or 'GEN')
 
     def set_encoding(self, encodings_list):
         """Cleanly serialize a list of biometric embedding vectors into JSON string."""
@@ -466,6 +499,7 @@ class AttendanceRecord(db.Model):
     is_manual_override = db.Column(db.Boolean, default=False)
     is_finalized = db.Column(db.Boolean, default=False)
     remark = db.Column(db.String(255), nullable=True)  # Approval reason e.g. 'In hackathon and all', 'OD', etc.
+    topic_covered = db.Column(db.String(255), nullable=True)  # CyberVidya lecture topic recorded
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     discrepancy_reports = db.relationship('DiscrepancyReport', backref='attendance', lazy=True, cascade="all, delete-orphan")
 
@@ -595,3 +629,61 @@ class DiscrepancyReport(db.Model):
     resolved_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     resolved_at = db.Column(db.DateTime)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class TimetableEntry(db.Model):
+    __tablename__ = 'timetable_entries'
+    id = db.Column(db.Integer, primary_key=True)
+    department_id = db.Column(db.Integer, db.ForeignKey('departments.id', ondelete='CASCADE'), nullable=False, index=True)
+    class_id = db.Column(db.Integer, db.ForeignKey('classes.id', ondelete='CASCADE'), nullable=False, index=True)
+    subject_id = db.Column(db.Integer, db.ForeignKey('subjects.id', ondelete='CASCADE'), nullable=False, index=True)
+    teacher_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    day_of_week = db.Column(db.String(20), nullable=False, index=True)  # 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
+    period_number = db.Column(db.Integer, nullable=False)  # 1 to 8
+    start_time = db.Column(db.String(10), nullable=False)  # '09:00', '10:00', etc.
+    end_time = db.Column(db.String(10), nullable=False)    # '10:00', '11:00', etc.
+    room_number = db.Column(db.String(50), nullable=True)  # e.g. 'Room 304', 'Lab 2'
+    academic_year = db.Column(db.String(20), default='2026-2027', nullable=True)
+    is_active = db.Column(db.Boolean, default=True, nullable=False, index=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    department = db.relationship('Department', backref=db.backref('timetable_entries', lazy=True, cascade='all, delete-orphan'))
+    class_ref = db.relationship('Class', backref=db.backref('timetable_entries', lazy=True, cascade='all, delete-orphan'))
+    subject = db.relationship('Subject', backref=db.backref('timetable_entries', lazy=True, cascade='all, delete-orphan'))
+    teacher = db.relationship('User', foreign_keys=[teacher_id], backref=db.backref('timetable_entries', lazy=True, cascade='all, delete-orphan'))
+
+    __table_args__ = (
+        db.Index('idx_tte_teacher_day', 'teacher_id', 'day_of_week', 'is_active'),
+        db.Index('idx_tte_class_day', 'class_id', 'day_of_week', 'period_number'),
+    )
+
+    @property
+    def time_range(self):
+        return f"{self.start_time} - {self.end_time}"
+
+    @property
+    def slot_label(self):
+        return f"Period {self.period_number} ({self.start_time} - {self.end_time})"
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'department_id': self.department_id,
+            'department_name': self.department.name if self.department else '',
+            'class_id': self.class_id,
+            'class_name': self.class_ref.full_name if self.class_ref else '',
+            'subject_id': self.subject_id,
+            'subject_name': self.subject.name if self.subject else '',
+            'subject_code': self.subject.code if self.subject else '',
+            'teacher_id': self.teacher_id,
+            'teacher_name': self.teacher.name if self.teacher else '',
+            'day_of_week': self.day_of_week,
+            'period_number': self.period_number,
+            'start_time': self.start_time,
+            'end_time': self.end_time,
+            'time_range': self.time_range,
+            'slot_label': self.slot_label,
+            'room_number': self.room_number or 'TBD',
+            'academic_year': self.academic_year,
+            'is_active': self.is_active
+        }

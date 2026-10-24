@@ -66,6 +66,23 @@
 - Real-time weekly participation trends powered by **Chart.js**.
 - One-click export to **CSV** and **Excel** for division-wise and subject-wise attendance ledgers.
 
+### 7. 🗓️ Faculty Personal Timetable Console
+- **Dedicated Timetable View (`/teacher/timetable`)**: Complete weekly schedule matrix (Monday–Saturday, Periods 1–7 + Recess) strictly isolated to the logged-in teacher/faculty member.
+- **Today's Live Schedule Hero**: Dynamic dashboard widget highlighting the teacher's active classes for the current day with direct shortcuts to mark attendance.
+- **Timetable REST API (`/teacher/api/my-timetable`)**: Provides structured JSON payloads for seamless frontend or mobile integrations.
+
+### 8. ⚡ CyberVidya Style Attendance Marking
+- **Dual-Mode Attendance Console**: Seamlessly toggle between **CyberVidya Roll-Call Grid** and **Vision AI Scanner**.
+- **1-Click Batch Operations**: Rapid "Mark All Present", "Mark All Absent", and instant synchronization to save faculty time.
+- **3-Way Segmented Switchers `[ P | A | OD ]`**: High-contrast, tactile status toggles with live presence counters and attendance percentage chips.
+- **Topic Covered & Lecture Slot Logging**: Records specific syllabus topic covered along with the assigned lecture period slot into `attendance_records.topic_covered`.
+- **Integrated OD & Hackathon Approvals**: Full modal workflow for On-Duty approvals with mandatory remarks and audit history.
+
+### 9. 🏢 Department-wise Student Segregation & Class Allotment
+- **Direct Department Linkage**: Direct foreign key relation (`students.department_id`) ensuring strict department isolation and robust reporting.
+- **Department-wise Segregation**: Instant department filtering and visual badges across admin student registration, rosters, and attendance sheets.
+- **Department-wise Class Allotment (`/admin/allot-class-department`)**: Admin functionality to allot or transfer classes under departments, cascading department updates to all enrolled students and timetable schedules.
+
 ---
 
 ## 🏗️ System Architecture
@@ -252,6 +269,11 @@ Upon initial startup, the database is pre-seeded with role-based demo accounts:
 ---
 
 ## 🧪 Testing & Verification
+
+Run the complete automated test suites (25 unit & integration tests covering CyberVidya attendance, faculty timetable, department segregation, photo verification, and HOD workflows):
+```bash
+python -m unittest test_cybervidya_and_timetable.py test_approved_attendance.py test_hod_and_class_teacher_allotment.py test_photo_verification_workflow.py
+```
 
 Run the accuracy diagnostic script to test quality scoring, unsharp blur sharpening, detection, and face encoding on sample classroom images:
 ```bash
