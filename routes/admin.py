@@ -756,7 +756,14 @@ def staff_log():
         return redirect(url_for('admin.staff_log'))
     teachers = User.query.filter_by(role='teacher').all()
     departments = Department.query.all()
-    
+
+    year_filter = request.args.get('year', type=int) or None
+    branch_filter = (request.args.get('branch') or '').strip().upper() or None
+    if year_filter:
+        departments = [d for d in departments if (d.year or 1) == year_filter]
+    if branch_filter:
+        departments = [d for d in departments if (d.code or '').upper() == branch_filter]
+
     dept_stats = []
     for d in departments:
         cls_list = Class.query.filter_by(department_id=d.id).all()
@@ -785,6 +792,13 @@ def staff_log():
         dept_by_year[yr] = {'label': year_labels[yr], 'depts': [d for d in dept_stats if d['year'] == yr]}
 
     all_classes = Class.query.order_by(Class.name, Class.section).all()
+    if year_filter or branch_filter:
+        q = Class.query.join(Department, Department.id == Class.department_id)
+        if year_filter:
+            q = q.filter(Class.year == year_filter)
+        if branch_filter:
+            q = q.filter(Department.code == branch_filter)
+        all_classes = q.order_by(Class.name, Class.section).all()
     return render_template('admin/staff_log.html', teachers=teachers, dept_stats=dept_stats, dept_by_year=dept_by_year, all_classes=all_classes)
 
 @admin_bp.route('/get_divisions/<int:dept_id>')
