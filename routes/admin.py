@@ -874,6 +874,11 @@ def staff_log():
         dept = request.form.get('department', '').strip()
         emp_id = request.form.get('employee_id', '').strip()
         password = request.form.get('password', '')
+        role = request.form.get('role', 'teacher').strip().lower()
+        if role not in ('teacher', 'hod'):
+            role = 'teacher'
+        prefix = 'HOD' if role == 'hod' else 'TCH'
+        designation = 'Head of Department' if role == 'hod' else 'Faculty'
 
         if not uname or not name or not password:
             flash('Name, Username and Password are required.', 'error')
@@ -892,13 +897,14 @@ def staff_log():
                 flash(f'Employee ID "{emp_id}" is already assigned to another user.', 'error')
                 return redirect(url_for('admin.staff_log'))
         else:
-            emp_id = generate_next_employee_id('TCH')
+            emp_id = generate_next_employee_id(prefix)
 
         try:
             t = User(
                 username=uname,
                 name=name,
-                role='teacher',
+                role=role,
+                designation=designation,
                 email=email or None,
                 department=dept or 'General',
                 employee_id=emp_id,
@@ -907,14 +913,15 @@ def staff_log():
             t.set_password(password)
             db.session.add(t)
             db.session.commit()
-            flash(f'Teacher account created successfully (Employee ID: {emp_id}).', 'success')
+            label = 'HOD' if role == 'hod' else 'Teacher'
+            flash(f'{label} account created successfully (Employee ID: {emp_id}).', 'success')
             return redirect(url_for('admin.staff_log'))
         except Exception as e:
             db.session.rollback()
-            flash(f'Error creating teacher account: {str(e)}', 'error')
+            flash(f'Error creating account: {str(e)}', 'error')
             return redirect(url_for('admin.staff_log'))
 
-    teachers = User.query.filter(User.role.in_(['teacher', 'hod'])).order_by(User.name.asc()).all()
+    teachers = User.query.filter(db.func.lower(User.role).in_(['teacher', 'hod'])).order_by(User.name.asc()).all()
     departments = Department.query.order_by(Department.name).all()
     
     dept_stats = []

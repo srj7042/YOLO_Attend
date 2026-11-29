@@ -253,11 +253,13 @@
       </div>
 
       <!-- Role Filter -->
-      <div style="min-width:140px;">
+      <div style="min-width:150px;">
         <select id="facultyRoleSelect" class="fc" onchange="filterFacultyDirectory()" style="border-radius:10px; font-size:13px; height:40px; margin:0; width:100%; cursor:pointer;">
-          <option value="">All Roles</option>
+          <option value="">All Staff</option>
           <option value="hod">HODs Only</option>
           <option value="teacher">Teachers Only</option>
+          <option value="active">Active Only</option>
+          <option value="pending">Pending Approval</option>
         </select>
       </div>
 
@@ -287,47 +289,63 @@
 
 <div class="fac-grid fu fu3" id="facultyGridContainer">
   {% if teachers and teachers|length > 0 %}
-    {% for t in teachers if t.is_active_account %}
+    {% for t in teachers %}
     <div class="fac-card" 
          data-dept="{{ (t.department or '')|lower }}" 
          data-name="{{ (t.name or '')|lower }}" 
          data-empid="{{ (t.employee_id or '')|lower }}" 
          data-role="{{ (t.role or '')|lower }}" 
+         data-status="{{ 'active' if t.is_active_account else 'pending' }}"
          data-email="{{ (t.email or '')|lower }}"
          data-subjects="{% for s in t.subjects %}{{ s.name|lower }} {% endfor %}"
-         style="position:relative;">
+         style="position:relative; {% if not t.is_active_account %}border:1.5px dashed #E65100; background:rgba(230,81,0,0.02);{% endif %}">
       <form action="{{ url_for('admin.remove_faculty', id=t.id) }}" method="POST" onsubmit="return confirm('Remove faculty status for {{ t.name }}? Account will be deactivated but data preserved.')">
-        <button type="submit" class="btn-card-del"><i class="fas fa-trash-can"></i></button>
+        <button type="submit" class="btn-card-del" title="Remove faculty status"><i class="fas fa-trash-can"></i></button>
       </form>
-      <div class="fac-img" style="background:var(--brand); color:#fff; font-size:22px; font-weight:700; display:flex; align-items:center; justify-content:center; border-radius:14px;">
+      <div class="fac-img" style="background:{% if t.role == 'hod' %}#5B2D8E{% else %}var(--brand){% endif %}; color:#fff; font-size:22px; font-weight:700; display:flex; align-items:center; justify-content:center; border-radius:14px;">
         {{ t.name[:2]|upper }}
       </div>
       <div class="fac-info">
         <div class="fac-name" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
           <span>{{ t.name }}</span>
           {% if t.role == 'hod' %}
-          <span class="badge" style="background:rgba(91,45,142,0.15); color:#5B2D8E; font-size:10px; font-weight:800; padding:2px 6px; border-radius:4px; border:1px solid #5B2D8E;">HOD</span>
+          <span class="badge" style="background:rgba(91,45,142,0.15); color:#5B2D8E; font-size:10px; font-weight:800; padding:2px 6px; border-radius:4px; border:1px solid #5B2D8E;"><i class="fas fa-crown" style="font-size:9px; margin-right:3px;"></i>HOD</span>
           {% else %}
           <span class="badge" style="background:rgba(15,32,76,0.12); color:#0F204C; font-size:10px; font-weight:700; padding:2px 6px; border-radius:4px;">Faculty</span>
           {% endif %}
+
+          {% if t.is_active_account %}
+          <span class="badge" style="background:rgba(46,125,50,0.12); color:#2E7D32; font-size:10px; font-weight:700; padding:2px 6px; border-radius:4px;"><i class="fas fa-check-circle" style="font-size:9px; margin-right:3px;"></i>Active</span>
+          {% else %}
+          <span class="badge" style="background:rgba(230,81,0,0.15); color:#E65100; font-size:10px; font-weight:700; padding:2px 6px; border-radius:4px; border:1px dashed #E65100;"><i class="fas fa-clock" style="font-size:9px; margin-right:3px;"></i>Pending Approval</span>
+          {% endif %}
         </div>
-        <div class="fac-role">{{ t.department }} &bull; <strong>{{ t.employee_id or 'N/A' }}</strong></div>
+        <div class="fac-role">{{ t.department or 'General' }} &bull; <strong>{{ t.employee_id or 'N/A' }}</strong></div>
         {% for s in t.subjects %}
         <div class="fac-subj"><i class="fas fa-book" style="width:16px;color:var(--t2);text-align:center;"></i> {{ s.name }}</div>
         {% endfor %}
         <div class="fac-subj"><i class="fas fa-envelope" style="width:16px;color:var(--t2);text-align:center;"></i> {{ t.email or 'Not provided' }}</div>
+
+        {% if not t.is_active_account %}
+        <div style="margin-top:10px; padding-top:8px; border-top:1px dashed var(--b0); display:flex; align-items:center; gap:8px;">
+          <form action="{{ url_for('admin.approvals') }}" method="POST" style="margin:0;">
+            <input type="hidden" name="req_type" value="staff">
+            <input type="hidden" name="action" value="approve">
+            <input type="hidden" name="staff_id" value="{{ t.id }}">
+            <button type="submit" class="btn bs" style="background:#2E7D32; color:#fff; border:none; padding:5px 12px; font-size:11px; font-weight:700; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; gap:5px;">
+              <i class="fas fa-user-check"></i> Approve Account
+            </button>
+          </form>
+          <a href="{{ url_for('admin.approvals') }}" style="font-size:11px; color:var(--t2); text-decoration:underline;">View in Approvals</a>
+        </div>
+        {% endif %}
       </div>
-    </div>
-    {% else %}
-    <div style="grid-column:1/-1; text-align:center; padding:48px 0; color:var(--t2);">
-      <i class="fas fa-user-slash" style="font-size:32px; display:block; margin-bottom:12px; opacity:0.3;"></i>
-      No approved faculty yet. Teachers appear here once admin approves them.
     </div>
     {% endfor %}
   {% else %}
   <div style="grid-column:1/-1; text-align:center; padding:48px 0; color:var(--t2);">
     <i class="fas fa-user-slash" style="font-size:32px; display:block; margin-bottom:12px; opacity:0.3;"></i>
-    No faculty registered yet. Teachers will appear here once they sign up and are approved.
+    No faculty or HOD accounts registered yet.
   </div>
   {% endif %}
 
@@ -466,22 +484,42 @@
   </div>
 </div>
 
-<!-- Teacher add modal -->
+<!-- Teacher / HOD add modal -->
 <div class="mbg" id="modal-add-teacher">
-  <div class="modal" style="border-radius:18px;">
-    <div class="m-title" style="font-family:var(--font-heading)">Add Faculty Account <button onclick="closeModal('modal-add-teacher')" class="bico" style="width:28px;height:28px;font-size:11px"><i class="fas fa-xmark"></i></button></div>
+  <div class="modal" style="border-radius:18px; max-width:540px;">
+    <div class="m-title" style="font-family:var(--font-heading)">Add Faculty / HOD Account <button onclick="closeModal('modal-add-teacher')" class="bico" style="width:28px;height:28px;font-size:11px"><i class="fas fa-xmark"></i></button></div>
     <form method="POST">
       <div class="g2">
-        <div class="fg"><label class="fl" style="font-family:var(--font-heading)">Full Name</label><input name="name" class="fc" placeholder="Prof. Arjun Mehta" required></div>
-        <div class="fg"><label class="fl" style="font-family:var(--font-heading)">Employee ID</label><input name="employee_id" class="fc" placeholder="TCH003"></div>
+        <div class="fg">
+          <label class="fl" style="font-family:var(--font-heading)">Account Role</label>
+          <select name="role" class="fc" id="addStaffRoleSelect" onchange="onAddStaffRoleChange(this.value)" required>
+            <option value="teacher" selected>Teacher / Faculty</option>
+            <option value="hod">HOD (Head of Department)</option>
+          </select>
+        </div>
+        <div class="fg">
+          <label class="fl" style="font-family:var(--font-heading)">Employee ID (Optional)</label>
+          <input name="employee_id" id="addStaffEmpId" class="fc" placeholder="Auto-generated (TCH...)">
+        </div>
       </div>
       <div class="g2">
-        <div class="fg"><label class="fl" style="font-family:var(--font-heading)">Username</label><input name="username" class="fc" placeholder="teacher3" required></div>
-        <div class="fg"><label class="fl" style="font-family:var(--font-heading)">Password</label><input name="password" type="password" class="fc" placeholder="Set password" required></div>
+        <div class="fg"><label class="fl" style="font-family:var(--font-heading)">Full Name</label><input name="name" class="fc" placeholder="Prof. Arjun Mehta" required></div>
+        <div class="fg"><label class="fl" style="font-family:var(--font-heading)">Username</label><input name="username" class="fc" placeholder="arjun_mehta" required></div>
       </div>
-      <div class="fg"><label class="fl" style="font-family:var(--font-heading)">Email</label><input name="email" type="email" class="fc" placeholder="prof@college.edu"></div>
-      <div class="fg"><label class="fl" style="font-family:var(--font-heading)">Department</label><input name="department" class="fc" placeholder="Computer Science"></div>
-      <button type="submit" class="btn bp" style="width:100%;justify-content:center;font-family:var(--font-mono)"><i class="fas fa-user-plus"></i> Create Teacher Account</button>
+      <div class="g2">
+        <div class="fg"><label class="fl" style="font-family:var(--font-heading)">Email Address</label><input name="email" type="email" class="fc" placeholder="prof@college.edu"></div>
+        <div class="fg"><label class="fl" style="font-family:var(--font-heading)">Password</label><input name="password" type="password" class="fc" placeholder="Set temporary password" required></div>
+      </div>
+      <div class="fg">
+        <label class="fl" style="font-family:var(--font-heading)">Department</label>
+        <select name="department" class="fc" required>
+          <option value="">Select Department...</option>
+          {% for d in departments %}
+          <option value="{{ d.name }}">{{ d.code }} - {{ d.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button type="submit" class="btn bp" style="width:100%;justify-content:center;font-family:var(--font-mono);margin-top:6px;"><i class="fas fa-user-plus"></i> Create Faculty Account</button>
     </form>
   </div>
 </div>
@@ -874,6 +912,13 @@ document.getElementById('addSubjectModalOverlay').addEventListener('click', func
   if(e.target === this) closeAddSubjectModal();
 });
 
+function onAddStaffRoleChange(role) {
+  const empInput = document.getElementById('addStaffEmpId');
+  if (empInput) {
+    empInput.placeholder = (role === 'hod') ? 'Auto-generated (HOD...)' : 'Auto-generated (TCH...)';
+  }
+}
+
 // --- Faculty Directory Department & Realtime Search Filtering ---
 let currentFacultyDeptName = '';
 let currentFacultyDeptCode = '';
@@ -955,10 +1000,15 @@ function filterFacultyDirectory() {
       matchDept = Boolean(matchName || matchCode || matchKeyword);
     }
 
-    // 2. Role match
+    // 2. Role / Status match
     let matchRole = true;
     if (roleFilter) {
-      matchRole = (cardRole === roleFilter);
+      if (roleFilter === 'active' || roleFilter === 'pending') {
+        const cardStatus = (card.getAttribute('data-status') || '').toLowerCase();
+        matchRole = (cardStatus === roleFilter);
+      } else {
+        matchRole = (cardRole === roleFilter);
+      }
     }
 
     // 3. Search query match
