@@ -30,7 +30,8 @@ def dashboard():
     total_students = Student.query.count()
     total_classes = Class.query.count()
     total_teachers = User.query.filter_by(role='teacher').count()
-    pending_approvals = ApprovalRequest.query.filter_by(status='pending').count()
+    pending_staff_count = User.query.filter(User.role.in_(['teacher', 'hod']), User.is_active_account == False).count()
+    pending_approvals = ApprovalRequest.query.filter_by(status='pending').count() + pending_staff_count
     today = date.today()
     today_records = AttendanceRecord.query.filter_by(date=today).count()
 
@@ -267,19 +268,20 @@ def approvals():
         action = request.form.get('action')
         req_type = request.form.get('req_type')
 
-        if req_type == 'teacher':
-            teacher_id = int(request.form.get('teacher_id'))
-            teacher = User.query.get(teacher_id)
-            if teacher:
+        if req_type in ('teacher', 'staff', 'hod'):
+            staff_id = int(request.form.get('staff_id') or request.form.get('teacher_id'))
+            staff = User.query.get(staff_id)
+            if staff:
+                role_label = 'HOD' if staff.role == 'hod' else 'Faculty'
                 if action == 'approve':
-                    teacher.is_active_account = True
+                    staff.is_active_account = True
                     db.session.commit()
-                    flash(f"Teacher {teacher.name}'s account approved.", "success")
+                    flash(f"{role_label} {staff.name}'s account approved successfully.", "success")
                 elif action == 'reject':
-                    # Instead of deleting, we can just set a status or role
-                    teacher.role = 'rejected'
+                    staff.role = 'rejected'
+                    staff.is_active_account = False
                     db.session.commit()
-                    flash(f"Teacher {teacher.name}'s account rejected.", "success")
+                    flash(f"{role_label} {staff.name}'s account rejected.", "success")
         else:
             # Subject Approval Logic
             req_id = int(request.form.get('request_id'))
@@ -295,11 +297,22 @@ def approvals():
                 
         return redirect(url_for('admin.approvals'))
 
-    pending_teachers = User.query.filter_by(role='teacher', is_active_account=False).all()
-    history_teachers = User.query.filter(User.role.in_(['teacher', 'rejected']), (User.is_active_account == True) | (User.role == 'rejected')).all()
+    pending_staff = User.query.filter(User.role.in_(['teacher', 'hod']), User.is_active_account == False).all()
+    history_staff = User.query.filter(
+        User.role.in_(['teacher', 'hod', 'rejected']),
+        (User.is_active_account == True) | (User.role == 'rejected')
+    ).order_by(User.id.desc()).limit(30).all()
     pending = ApprovalRequest.query.filter_by(status='pending').order_by(ApprovalRequest.created_at.desc()).all()
     history = ApprovalRequest.query.filter(ApprovalRequest.status != 'pending').order_by(ApprovalRequest.created_at.desc()).limit(20).all()
-    return render_template('admin/approvals.html', pending=pending, history=history, pending_teachers=pending_teachers, history_teachers=history_teachers)
+    return render_template(
+        'admin/approvals.html',
+        pending=pending,
+        history=history,
+        pending_teachers=pending_staff,
+        history_teachers=history_staff,
+        pending_staff=pending_staff,
+        history_staff=history_staff
+    )
 
 
 @admin_bp.route('/departments', methods=['POST'])

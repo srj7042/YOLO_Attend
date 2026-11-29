@@ -42,8 +42,9 @@ def create_app():
         }
         if current_user.is_authenticated:
             if current_user.role == 'admin':
-                from models import ApprovalRequest, PendingStudent
-                ctx['pending_approvals_count'] = ApprovalRequest.query.filter_by(status='pending').count()
+                from models import ApprovalRequest, PendingStudent, User
+                pending_staff_count = User.query.filter(User.role.in_(['teacher', 'hod']), User.is_active_account == False).count()
+                ctx['pending_approvals_count'] = ApprovalRequest.query.filter_by(status='pending').count() + pending_staff_count
                 ctx['pending_students_count'] = PendingStudent.query.filter_by(status='pending').count()
             elif current_user.role == 'hod':
                 from utils.hod_service import get_hod_department

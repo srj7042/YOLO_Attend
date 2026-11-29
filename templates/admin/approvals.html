@@ -108,20 +108,21 @@ h2 { font-family: var(--font-heading); font-size: 24px; font-weight: 800; color:
   </div>
 </div>
 
-<!-- SECTION 1: Teacher Log Approvals -->
+<!-- SECTION 1: Staff & Faculty Registration Approvals -->
 <div class="log-card">
   <div class="log-header">
-    <h2 style="font-size: 20px;">Teacher Log Approvals</h2>
+    <h2 style="font-size: 20px;">Staff &amp; Faculty Registration Approvals</h2>
     <span style="font-size: 13px; font-weight: 600; color: var(--t2);">{{ pending_teachers|length }} Pending Verifications</span>
   </div>
   
   <table class="styled-table">
     <thead>
       <tr>
-        <th>Teacher Profile</th>
+        <th>Staff Profile</th>
+        <th>Role</th>
         <th>Department</th>
-        <th>Experience</th>
-        <th>Status Action</th>
+        <th>Registered</th>
+        <th style="text-align: right;">Status Action</th>
       </tr>
     </thead>
     <tbody>
@@ -130,25 +131,34 @@ h2 { font-family: var(--font-heading); font-size: 24px; font-weight: 800; color:
         <tr>
           <td>
             <div class="t-profile">
-              <div class="t-avatar" style="color:white; background:#4A148C; display:flex; align-items:center; justify-content:center; font-family:var(--font-heading); font-size:18px;">
-                {{ t.name[:2]|upper if t.name else 'T' }}
+              <div class="t-avatar" style="color:white; background: {{ '#5B2D8E' if t.role == 'hod' else '#0F204C' }}; display:flex; align-items:center; justify-content:center; font-family:var(--font-heading); font-size:18px;">
+                {{ t.name[:2]|upper if t.name else 'S' }}
               </div>
               <div>
                 <div class="t-name">{{ t.name }}</div>
-                <div class="t-id">Employee ID: {{ t.employee_id }}</div>
+                <div class="t-id">Employee ID: <strong>{{ t.employee_id or 'N/A' }}</strong> &bull; @{{ t.username }}</div>
               </div>
             </div>
           </td>
-          <td class="t-dept">{{ t.department }}</td>
-          <td class="t-dept">New Sign-up</td>
+          <td>
+            {% if t.role == 'hod' %}
+              <span class="badge" style="background:rgba(91,45,142,0.15); color:#5B2D8E; font-weight:700; border:1px solid #5B2D8E;">HOD</span>
+            {% else %}
+              <span class="badge" style="background:rgba(15,32,76,0.12); color:#0F204C; font-weight:700; border:1px solid #0F204C;">Faculty</span>
+            {% endif %}
+          </td>
+          <td class="t-dept"><strong>{{ t.department or 'Unassigned' }}</strong></td>
+          <td class="t-dept" style="font-size:12px; color:var(--t2);">New Sign-up</td>
           <td style="text-align: right;">
             <form method="POST" style="display:inline-block;">
-                <input type="hidden" name="req_type" value="teacher">
+                <input type="hidden" name="req_type" value="staff">
+                <input type="hidden" name="staff_id" value="{{ t.id }}">
                 <input type="hidden" name="teacher_id" value="{{ t.id }}">
-                <button type="submit" name="action" value="reject" class="btn-reject">Reject</button>
+                <button type="submit" name="action" value="reject" class="btn-reject" onclick="return confirm('Reject registration for {{ t.name }}?')">Reject</button>
             </form>
             <form method="POST" style="display:inline-block;">
-                <input type="hidden" name="req_type" value="teacher">
+                <input type="hidden" name="req_type" value="staff">
+                <input type="hidden" name="staff_id" value="{{ t.id }}">
                 <input type="hidden" name="teacher_id" value="{{ t.id }}">
                 <button type="submit" name="action" value="approve" class="btn-approve">Approve</button>
             </form>
@@ -157,8 +167,8 @@ h2 { font-family: var(--font-heading); font-size: 24px; font-weight: 800; color:
         {% endfor %}
       {% else %}
         <tr>
-          <td colspan="4" style="text-align:center; padding: 32px; color: #888;">
-             No pending teacher verifications.
+          <td colspan="5" style="text-align:center; padding: 32px; color: #888;">
+             No pending teacher or HOD verifications.
           </td>
         </tr>
       {% endif %}
@@ -176,6 +186,7 @@ h2 { font-family: var(--font-heading); font-size: 24px; font-weight: 800; color:
     <thead>
       <tr>
         <th>User</th>
+        <th>Role</th>
         <th>Department</th>
         <th>Decision</th>
         <th>Date</th>
@@ -186,7 +197,14 @@ h2 { font-family: var(--font-heading); font-size: 24px; font-weight: 800; color:
       {% if all_teachers|length > 0 %}
         {% for t in all_teachers %}
         <tr>
-          <td>{{ t.name }}</td>
+          <td><strong>{{ t.name }}</strong> ({{ t.employee_id or t.username }})</td>
+          <td>
+            {% if t.role == 'hod' %}
+              <span class="badge" style="background:rgba(91,45,142,0.15); color:#5B2D8E; font-weight:700;">HOD</span>
+            {% else %}
+              <span class="badge" style="background:rgba(15,32,76,0.12); color:#0F204C; font-weight:700;">Faculty</span>
+            {% endif %}
+          </td>
           <td>{{ t.department }}</td>
           <td>
             <span class="badge {{ 'bag' if t.is_active_account else 'bar' }}">
@@ -197,7 +215,7 @@ h2 { font-family: var(--font-heading); font-size: 24px; font-weight: 800; color:
         </tr>
         {% endfor %}
       {% else %}
-        <tr><td colspan="4" style="text-align:center; padding:20px; color:#888;">No history yet.</td></tr>
+        <tr><td colspan="5" style="text-align:center; padding:20px; color:#888;">No history yet.</td></tr>
       {% endif %}
     </tbody>
   </table>
