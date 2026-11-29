@@ -6,6 +6,7 @@
 ![YOLOv8](https://img.shields.io/badge/YOLO-v8-orange.svg)
 ![DeepFace](https://img.shields.io/badge/DeepFace-FaceNet-red.svg)
 ![OpenCV](https://img.shields.io/badge/OpenCV-Restoration-brightgreen.svg)
+![Version](https://img.shields.io/badge/Version-v4.6-blueviolet.svg)
 ![Owner](https://img.shields.io/badge/Owner-srj7042-blueviolet.svg)
 ![License](https://img.shields.io/badge/License-MIT-purple.svg)
 
@@ -82,6 +83,12 @@
 - **Direct Department Linkage**: Direct foreign key relation (`students.department_id`) ensuring strict department isolation and robust reporting.
 - **Department-wise Segregation**: Instant department filtering and visual badges across admin student registration, rosters, and attendance sheets.
 - **Department-wise Class Allotment (`/admin/allot-class-department`)**: Admin functionality to allot or transfer classes under departments, cascading department updates to all enrolled students and timetable schedules.
+
+### 10. 📋 Institutional Detention & Monthly Attendance Register
+- **Institutional Detention Workflow (`/hod/detention-list`, `/teacher/defaulters`)**: Automated threshold categorization with borderline AI review and disciplinary action logging.
+- **CyberVidya Monthly Attendance Register (`/teacher/monthly-register`)**: Month-at-a-glance roll sheet with visual presence percentages and export capabilities.
+- **Timetable Clash Detection & Bulk CSV Onboarding**: Real-time faculty and classroom conflict checks with automated CSV timetable ingestion.
+- **Biometric Anti-Spoofing & Replay Attack Protection**: Liveness texture evaluation for digital screen and photo replay prevention during classroom attendance.
 
 ---
 

@@ -409,7 +409,7 @@ class Student(db.Model):
             db.or_(
                 AttendanceRecord.status == 'present',
                 AttendanceRecord.method == 'approved',
-                AttendanceRecord.remark.isnot(None)
+                db.and_(AttendanceRecord.remark.isnot(None), AttendanceRecord.status != 'absent')
             )
         ).count()
         pct = round((attended / total) * 100, 1)
