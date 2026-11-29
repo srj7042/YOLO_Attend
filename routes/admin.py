@@ -810,7 +810,7 @@ def staff_log():
         if branch_filter:
             q = q.filter(Department.code == branch_filter)
         all_classes = q.order_by(Class.name, Class.section).all()
-    return render_template('admin/staff_log.html', teachers=teachers, departments=departments, dept_stats=dept_stats, dept_by_year=dept_by_year, all_classes=all_classes)
+    return render_template('admin/staff_log.html', teachers=teachers, departments=departments, dept_stats=dept_stats, dept_by_year=dept_by_year, all_classes=all_classes, year_filter=year_filter, branch_filter=branch_filter)
 
 @admin_bp.route('/get_divisions/<int:dept_id>')
 @login_required
