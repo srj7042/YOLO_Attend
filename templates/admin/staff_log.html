@@ -173,9 +173,6 @@
     <button class="btn-add-dept" onclick="openAddDeptModal()"><i class="fas fa-plus"></i> Add Department</button>
     <button class="btn bs" style="border-radius:10px; padding: 12px 20px; font-family:var(--font-mono); font-weight:700;" onclick="openAddSubjectModal()"><i class="fas fa-book-bookmark" style="margin-right:6px;"></i> Add Subject</button>
     <button class="btn bp" style="border-radius:10px; padding: 12px 24px; font-family:var(--font-mono); font-weight:700;" onclick="openModal('modal-add-teacher')"><i class="fas fa-user-plus" style="margin-right:6px;"></i> Add Faculty</button>
-    <form method="POST" action="{{ url_for('admin.delete_faculty_bulk') }}" style="display:inline;">
-      <button type="submit" class="btn bs" style="border-radius:10px; padding: 12px 20px; font-family:var(--font-mono); font-weight:700;"><i class="fas fa-trash-can" style="margin-right:6px;"></i> Delete Selected</button>
-    </form>
   </div>
 </div>
 
@@ -196,12 +193,6 @@
         <div class="fac-subj"><i class="fas fa-book" style="width:16px;color:var(--t2);text-align:center;"></i> {{ s.name }}</div>
         {% endfor %}
         <div class="fac-subj"><i class="fas fa-envelope" style="width:16px;color:var(--t2);text-align:center;"></i> {{ t.email or 'Not provided' }}</div>
-        <div style="margin-top:8px;">
-          <label style="font-size:11px; font-weight:700; color:var(--t2); display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
-            <input type="checkbox" name="selected" value="{{ t.id }}" style="accent-color:var(--brand);">
-            Select for deletion
-          </label>
-        </div>
         <form action="{{ url_for('admin.remove_faculty', id=t.id) }}" method="POST" onsubmit="return confirm('Remove faculty status for {{ t.name }}? Account will be deactivated but data preserved.')">
           <button type="submit" class="btn-card-del"><i class="fas fa-trash-can"></i></button>
         </form>
