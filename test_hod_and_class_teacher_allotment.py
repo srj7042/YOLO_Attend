@@ -104,6 +104,11 @@ class TestHodAndClassTeacherAllotment(unittest.TestCase):
             hod.set_password('password123')
             db.session.add(hod)
             db.session.flush()
+        else:
+            hod.role = 'hod'
+            hod.is_active_account = True
+            hod.set_password('password123')
+            db.session.commit()
         self.hod = hod
 
         # 5. Teacher A (to become Class Teacher of Class X)
@@ -121,6 +126,11 @@ class TestHodAndClassTeacherAllotment(unittest.TestCase):
             teacher_a.set_password('password123')
             db.session.add(teacher_a)
             db.session.flush()
+        else:
+            teacher_a.role = 'teacher'
+            teacher_a.is_active_account = True
+            teacher_a.set_password('password123')
+            db.session.commit()
         self.teacher_a = teacher_a
 
         # 6. Teacher B (colleague to be allotted as subject teacher for Algorithms)
@@ -138,6 +148,11 @@ class TestHodAndClassTeacherAllotment(unittest.TestCase):
             teacher_b.set_password('password123')
             db.session.add(teacher_b)
             db.session.flush()
+        else:
+            teacher_b.role = 'teacher'
+            teacher_b.is_active_account = True
+            teacher_b.set_password('password123')
+            db.session.commit()
         self.teacher_b = teacher_b
 
         # 7. Teacher C (unauthorized outsider teacher from different class)
@@ -155,6 +170,11 @@ class TestHodAndClassTeacherAllotment(unittest.TestCase):
             teacher_c.set_password('password123')
             db.session.add(teacher_c)
             db.session.flush()
+        else:
+            teacher_c.role = 'teacher'
+            teacher_c.is_active_account = True
+            teacher_c.set_password('password123')
+            db.session.commit()
         self.teacher_c = teacher_c
 
         # Clear any prior assignments for clean testing

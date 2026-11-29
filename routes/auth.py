@@ -1,7 +1,10 @@
 from flask import Blueprint, render_template, redirect, url_for, request, flash
 from flask_login import login_user, logout_user, login_required, current_user
 from models import User
-from utils.auth_utils import find_user_by_identifier, redirect_to_role_dashboard, log_audit_event, is_safe_url
+from utils.auth_utils import (
+    find_user_by_identifier, redirect_to_role_dashboard, log_audit_event,
+    is_safe_url, generate_next_employee_id
+)
 from extensions import db
 
 auth_bp = Blueprint('auth', __name__)
@@ -63,23 +66,29 @@ def register():
             flash('Email is already registered. Please login.', 'error')
             return redirect(url_for('auth.register'))
 
-        new_teacher = User(
-            name=name,
-            username=username,
-            email=email,
-            role='teacher',
-            employee_id=f"TCH{User.query.filter_by(role='teacher').count() + 1:03d}",
-            department='Pending',
-            is_active_account=False
-        )
-        new_teacher.set_password(password)
+        try:
+            emp_id = generate_next_employee_id('TCH')
+            new_teacher = User(
+                name=name,
+                username=username,
+                email=email,
+                role='teacher',
+                employee_id=emp_id,
+                department='Pending',
+                is_active_account=False
+            )
+            new_teacher.set_password(password)
 
-        db.session.add(new_teacher)
-        db.session.commit()
+            db.session.add(new_teacher)
+            db.session.commit()
 
-        log_audit_event('user_registered', user_id=new_teacher.id, username=new_teacher.username, description="New teacher registration pending approval")
-        flash('Registration successful! Please wait for administrator approval before logging in.', 'success')
-        return redirect(url_for('auth.login'))
+            log_audit_event('user_registered', user_id=new_teacher.id, username=new_teacher.username, description="New teacher registration pending approval")
+            flash('Registration successful! Please wait for administrator approval before logging in.', 'success')
+            return redirect(url_for('auth.login'))
+        except Exception as e:
+            db.session.rollback()
+            flash('An error occurred during registration. Please try again.', 'error')
+            return redirect(url_for('auth.register'))
 
     return render_template('auth/register.html')
 

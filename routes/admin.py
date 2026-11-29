@@ -10,6 +10,7 @@ import csv, io, json, os, uuid
 import numpy as np
 from config import Config
 from utils.image_utils import save_and_optimize_student_photo, get_or_create_thumbnail, is_allowed_image
+from utils.auth_utils import generate_next_employee_id
 
 
 admin_bp = Blueprint('admin', __name__)
@@ -774,14 +775,52 @@ def analytics():
 @admin_required
 def staff_log():
     if request.method == 'POST':
-        t = User(username=request.form['username'], name=request.form['name'], role='teacher',
-                 email=request.form.get('email',''), department=request.form.get('department',''),
-                 employee_id=request.form.get('employee_id',''))
-        t.set_password(request.form['password'])
-        db.session.add(t)
-        db.session.commit()
-        flash('Teacher account created', 'success')
-        return redirect(url_for('admin.staff_log'))
+        uname = request.form.get('username', '').strip()
+        name = request.form.get('name', '').strip()
+        email = request.form.get('email', '').strip()
+        dept = request.form.get('department', '').strip()
+        emp_id = request.form.get('employee_id', '').strip()
+        password = request.form.get('password', '')
+
+        if not uname or not name or not password:
+            flash('Name, Username and Password are required.', 'error')
+            return redirect(url_for('admin.staff_log'))
+
+        if User.query.filter(db.func.lower(User.username) == uname.lower()).first():
+            flash(f'Username "{uname}" is already taken.', 'error')
+            return redirect(url_for('admin.staff_log'))
+
+        if email and User.query.filter(db.func.lower(User.email) == email.lower()).first():
+            flash(f'Email "{email}" is already registered.', 'error')
+            return redirect(url_for('admin.staff_log'))
+
+        if emp_id:
+            if User.query.filter(db.func.lower(User.employee_id) == emp_id.lower()).first():
+                flash(f'Employee ID "{emp_id}" is already assigned to another user.', 'error')
+                return redirect(url_for('admin.staff_log'))
+        else:
+            emp_id = generate_next_employee_id('TCH')
+
+        try:
+            t = User(
+                username=uname,
+                name=name,
+                role='teacher',
+                email=email or None,
+                department=dept or 'General',
+                employee_id=emp_id,
+                is_active_account=True
+            )
+            t.set_password(password)
+            db.session.add(t)
+            db.session.commit()
+            flash(f'Teacher account created successfully (Employee ID: {emp_id}).', 'success')
+            return redirect(url_for('admin.staff_log'))
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error creating teacher account: {str(e)}', 'error')
+            return redirect(url_for('admin.staff_log'))
+
     teachers = User.query.filter_by(role='teacher').all()
     departments = Department.query.order_by(Department.name).all()
     

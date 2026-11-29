@@ -204,3 +204,33 @@ def is_safe_url(target):
     ref_url = urlparse(request.host_url)
     test_url = urlparse(urljoin(request.host_url, target))
     return test_url.scheme in ('http', 'https') and ref_url.netloc == test_url.netloc
+
+def generate_next_employee_id(prefix='TCH'):
+    """
+    Safely generates the next available unique employee ID for a given prefix (e.g. 'TCH001').
+    Guarantees uniqueness by checking existing employee IDs in the database and finding
+    the next available slot, avoiding collisions even after deletions or role changes.
+    """
+    existing_ids = db.session.query(User.employee_id).filter(
+        User.employee_id.isnot(None),
+        User.employee_id.like(f"{prefix}%")
+    ).all()
+
+    max_num = 0
+    for (eid,) in existing_ids:
+        if not eid:
+            continue
+        suffix = eid[len(prefix):]
+        try:
+            val = int(suffix)
+            if val > max_num:
+                max_num = val
+        except ValueError:
+            pass
+
+    next_num = max_num + 1
+    while db.session.query(User.id).filter_by(employee_id=f"{prefix}{next_num:03d}").first() is not None:
+        next_num += 1
+
+    return f"{prefix}{next_num:03d}"
+

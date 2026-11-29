@@ -270,20 +270,6 @@ def seed_demo_staff(dept_name):
         director.set_password('dir123')
         db.session.add(director)
 
-    # Teacher
-    if not User.query.filter_by(username='TCH001').first():
-        teacher = User(
-            username='TCH001',
-            name='Prof. Alan Turing',
-            role='teacher',
-            email='alan.turing@smartattend.edu',
-            department=dept_name,
-            employee_id='TCH001',
-            is_active_account=True
-        )
-        teacher.set_password('tch123')
-        db.session.add(teacher)
-
 if __name__ == '__main__':
     app = create_app()
     port = int(os.environ.get('PORT', 5000))
