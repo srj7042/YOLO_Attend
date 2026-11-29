@@ -118,10 +118,45 @@ def classes():
     if request.method == 'POST':
         action = request.form.get('action')
         if action == 'add_dept':
-            dept = Department(name=request.form['dept_name'], code=request.form['dept_code'].upper())
-            db.session.add(dept)
-            db.session.commit()
-            flash('Department added successfully', 'success')
+            # Extract form data
+            dept_name = request.form['dept_name'].strip()
+            dept_code = request.form['dept_code'].strip().upper()
+            course_duration = int(request.form.get('course_duration', 4))
+            start_year = int(request.form.get('start_academic_year', datetime.utcnow().year))
+            description = request.form.get('description', '')
+            # Transactional creation of department and its classes
+            try:
+                with db.session.begin():
+                    dept = Department(
+                        name=dept_name,
+                        code=dept_code,
+                        course_duration=course_duration,
+                        start_academic_year=start_year,
+                        description=description,
+                        status='active'
+                    )
+                    db.session.add(dept)
+                    db.session.flush()  # get dept.id
+                    # Generate year‑wise classes
+                    year_names = ['First', 'Second', 'Third', 'Fourth', 'Fifth']
+                    for i in range(1, course_duration + 1):
+                        academic_year_str = f"{start_year + i - 1}-{(start_year + i) % 100:02d}"
+                        class_name = f"{dept_code}{i:03d} {year_names[i-1]} Year"
+                        class_code = f"{dept_code}{i:03d}"
+                        cls = Class(
+                            name=class_name,
+                            class_code=class_code,
+                            academic_year=academic_year_str,
+                            year=i,
+                            department_id=dept.id,
+                            status='active',
+                            is_active=True
+                        )
+                        db.session.add(cls)
+                flash('Department and classes added successfully', 'success')
+            except Exception as e:
+                db.session.rollback()
+                flash(f'Error adding department: {e}', 'error')
         elif action == 'add_class':
             cls = Class(name=request.form['class_name'], section=request.form.get('section',''),
                         year=int(request.form.get('year', 1)), department_id=int(request.form['dept_id']))
@@ -222,6 +257,25 @@ def remove_faculty(id):
     db.session.delete(user)
     db.session.commit()
     flash(f'Faculty {user.name} deleted from database.', 'success')
+    return redirect(url_for('admin.staff_log'))
+
+@admin_bp.route('/delete_faculty_bulk', methods=['POST'])
+@login_required
+@admin_required
+def delete_faculty_bulk():
+    selected = request.form.getlist('selected')
+    deleted = 0
+    for sid in selected:
+        try:
+            tid = int(sid)
+        except (ValueError, TypeError):
+            continue
+        t = User.query.get(tid)
+        if t and t.role == 'teacher':
+            db.session.delete(t)
+            deleted += 1
+    db.session.commit()
+    flash(f'{deleted} faculty account(s) deleted.', 'success')
     return redirect(url_for('admin.staff_log'))
 
 @admin_bp.route('/settings')
