@@ -450,22 +450,50 @@ def add_single_student():
 @admin_required
 def preview_csv():
     file = request.files.get('csv_file')
-    if not file or not file.filename.endswith('.csv'):
+    if not file or not file.filename.lower().endswith('.csv'):
         return jsonify({'error': 'Please upload a valid .csv file'}), 400
 
-    stream = io.StringIO(file.stream.read().decode('utf-8-sig'))
+    target_class_id = request.form.get('class_id', type=int)
+    target_branch = ''
+    if target_class_id:
+        cls_obj = Class.query.get(target_class_id)
+        if cls_obj:
+            target_branch = cls_obj.department.code if cls_obj.department else cls_obj.name
+
+    raw = file.stream.read()
+    for enc in ['utf-8-sig', 'utf-8', 'latin-1', 'cp1252']:
+        try:
+            text = raw.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    else:
+        text = raw.decode('utf-8', errors='replace')
+
+    stream = io.StringIO(text)
     reader = csv.DictReader(stream)
-    
+
+    def _get_val(row, *keys):
+        for k in keys:
+            if k in row and row[k] is not None:
+                val = str(row[k]).strip()
+                if val:
+                    return val
+        return ''
+
     valid_rows = []
     error_rows = []
     seen_emails = set()
 
     for idx, row in enumerate(reader, start=1):
-        name = row.get('name', '').strip()
-        email = row.get('email', '').strip().lower()
-        phone = row.get('phone', '').strip()
-        branch = row.get('branch', '').strip()
-        address = row.get('address', '').strip()
+        name = _get_val(row, 'name', 'Name', 'Student Name', 'student_name', 'full_name')
+        email = _get_val(row, 'email', 'Email', 'Email ID', 'email_id', 'Email Address').lower()
+        phone = _get_val(row, 'phone', 'Phone', 'Mobile', 'mobile', 'Contact', 'contact') or None
+        branch = _get_val(row, 'branch', 'Branch', 'Department', 'department', 'dept', 'Stream')
+        address = _get_val(row, 'address', 'Address', 'City', 'city') or None
+
+        if not branch and target_branch:
+            branch = target_branch
 
         row_errors = []
         if not name:
@@ -490,9 +518,9 @@ def preview_csv():
             'row_num': idx,
             'name': name,
             'email': email,
-            'phone': phone,
+            'phone': phone or '',
             'branch': branch,
-            'address': address
+            'address': address or ''
         }
 
         if row_errors:
@@ -515,28 +543,59 @@ def import_csv():
     file = request.files.get('csv_file')
     class_id = request.form.get('class_id', type=int)
 
-    if not file or not file.filename.endswith('.csv'):
+    if not file or not file.filename.lower().endswith('.csv'):
         flash('Please upload a valid CSV file.', 'error')
         return redirect(url_for('admin.student_registration', tab='csv'))
 
-    stream = io.StringIO(file.stream.read().decode('utf-8-sig'))
+    target_branch = ''
+    if class_id:
+        cls_obj = Class.query.get(class_id)
+        if cls_obj:
+            target_branch = cls_obj.department.code if cls_obj.department else cls_obj.name
+
+    raw = file.stream.read()
+    for enc in ['utf-8-sig', 'utf-8', 'latin-1', 'cp1252']:
+        try:
+            text = raw.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    else:
+        text = raw.decode('utf-8', errors='replace')
+
+    stream = io.StringIO(text)
     reader = csv.DictReader(stream)
-    
+
+    def _get_val(row, *keys):
+        for k in keys:
+            if k in row and row[k] is not None:
+                val = str(row[k]).strip()
+                if val:
+                    return val
+        return ''
+
     count = 0
     skipped = 0
 
     for row in reader:
-        name = row.get('name', '').strip()
-        email = row.get('email', '').strip().lower()
-        phone = row.get('phone', '').strip()
-        branch = row.get('branch', '').strip()
-        address = row.get('address', '').strip()
+        name = _get_val(row, 'name', 'Name', 'Student Name', 'student_name', 'full_name')
+        email = _get_val(row, 'email', 'Email', 'Email ID', 'email_id', 'Email Address').lower()
+        phone = _get_val(row, 'phone', 'Phone', 'Mobile', 'mobile', 'Contact', 'contact') or None
+        branch = _get_val(row, 'branch', 'Branch', 'Department', 'department', 'dept', 'Stream')
+        address = _get_val(row, 'address', 'Address', 'City', 'city') or None
+
+        if not branch and target_branch:
+            branch = target_branch
 
         if not name or not email or not branch:
             skipped += 1
             continue
 
         if Student.query.filter_by(email=email).first() or PendingStudent.query.filter_by(email=email, status='pending').first():
+            skipped += 1
+            continue
+
+        if phone and (Student.query.filter_by(phone=phone).first() or PendingStudent.query.filter_by(phone=phone, status='pending').first()):
             skipped += 1
             continue
 
@@ -552,8 +611,12 @@ def import_csv():
         db.session.add(pending)
         count += 1
 
-    db.session.commit()
-    flash(f'Successfully imported {count} student records to Pending Queue ({skipped} skipped due to validation/duplicates).', 'success')
+    try:
+        db.session.commit()
+        flash(f'Successfully imported {count} student records to Pending Queue ({skipped} skipped due to validation/duplicates).', 'success')
+    except Exception as e:
+        db.session.rollback()
+        flash(f'Error importing CSV records: {str(e)}', 'error')
     return redirect(url_for('admin.student_registration', tab='pending'))
 
 @admin_bp.route('/student-registration/view/<int:id>')

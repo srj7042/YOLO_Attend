@@ -291,7 +291,7 @@
       <div class="g2" style="margin-bottom: 20px;">
         <div>
           <label class="fl">Target Class Division</label>
-          <select name="class_id" class="fc" required>
+          <select id="csvClassSelect" name="class_id" class="fc" required onchange="if(document.getElementById('csvFile').files.length) previewCSVFile()">
             <option value="">Select Class Division</option>
             {% for c in classes %}
             <option value="{{ c.id }}">{{ c.full_name }}</option>
@@ -538,8 +538,17 @@
     const fileInput = document.getElementById('csvFile');
     if (!fileInput.files.length) return;
 
+    const btn = document.getElementById('btnImportCSV');
+    const classSelect = document.getElementById('csvClassSelect');
+
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Validating CSV file...';
+
     const formData = new FormData();
     formData.append('csv_file', fileInput.files[0]);
+    if (classSelect && classSelect.value) {
+      formData.append('class_id', classSelect.value);
+    }
 
     fetch('/admin/student-registration/preview-csv', {
       method: 'POST',
@@ -549,6 +558,7 @@
     .then(data => {
       if (data.error) {
         alert(data.error);
+        btn.innerHTML = '<i class="fas fa-cloud-arrow-up"></i> Import Students to Pending Queue';
         return;
       }
 
@@ -585,12 +595,43 @@
         `;
       });
 
-      document.getElementById('btnImportCSV').disabled = data.total_valid === 0;
+      if (data.total_valid > 0) {
+        btn.disabled = false;
+        btn.className = 'btn bp btn-lg';
+        btn.innerHTML = `<i class="fas fa-cloud-arrow-up"></i> Import ${data.total_valid} Valid Rows to Pending Queue`;
+      } else {
+        btn.disabled = true;
+        btn.className = 'btn bs btn-lg';
+        btn.innerHTML = `<i class="fas fa-triangle-exclamation"></i> 0 Valid Rows (${data.total_errors} Errors)`;
+      }
     })
     .catch(err => {
       console.error('CSV Preview failed', err);
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fas fa-cloud-arrow-up"></i> Import to Pending Queue';
     });
   }
+
+  document.addEventListener('DOMContentLoaded', function() {
+    const csvForm = document.getElementById('csvForm');
+    if (csvForm) {
+      csvForm.addEventListener('submit', function(e) {
+        const classSelect = document.getElementById('csvClassSelect');
+        if (!classSelect || !classSelect.value) {
+          e.preventDefault();
+          alert('Please select a Target Class Division before importing.');
+          if (classSelect) classSelect.focus();
+          return false;
+        }
+        const fileInput = document.getElementById('csvFile');
+        if (!fileInput || !fileInput.files.length) {
+          e.preventDefault();
+          alert('Please select a CSV file to upload.');
+          return false;
+        }
+      });
+    }
+  });
 
   function downloadSampleCSV() {
     const csvContent = "data:text/csv;charset=utf-8," + 
