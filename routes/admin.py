@@ -219,11 +219,9 @@ def delete_class(id):
 @admin_required
 def remove_faculty(id):
     user = User.query.get_or_404(id)
-    # "authority of faculty will be taken... whole details... remain but it will not be a faculty"
-    user.role = 'guest' 
-    user.is_active_account = False
+    db.session.delete(user)
     db.session.commit()
-    flash(f'Faculty status removed for {user.name}. Data preserved.', 'success')
+    flash(f'Faculty {user.name} deleted from database.', 'success')
     return redirect(url_for('admin.staff_log'))
 
 @admin_bp.route('/settings')
