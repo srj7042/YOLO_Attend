@@ -162,18 +162,41 @@ def delete_department(id):
 @admin_required
 def add_class():
     dept_id = request.form.get('dept_id')
-    section = request.form.get('section', '').strip()
+    section = request.form.get('section', '').strip().upper()
+    year = int(request.form.get('year', 1) or 1)
     dept = Department.query.get(dept_id)
     if not dept or not section:
+        if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json:
+            return jsonify({'success': False, 'message': 'Invalid department or division name.'}), 400
         flash('Invalid department or division name.', 'error')
         return redirect(url_for('admin.staff_log'))
     
-    # User requested: "divison will also contain the same name of the department only the divion will be changed"
-    class_name = f"{dept.name}"
-    cls = Class(name=class_name, section=section, department_id=dept.id, year=1)
+    # Prevent duplicate division in the same year for this department
+    existing = Class.query.filter_by(department_id=dept.id, year=year, section=section).first()
+    if existing:
+        if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json:
+            return jsonify({'success': False, 'message': f'Division {section} already exists in Year {year}.'}), 400
+        flash(f'Division {section} already exists in Year {year}.', 'warning')
+        return redirect(url_for('admin.staff_log'))
+
+    class_name = f"{dept.name} Year {year}"
+    cls = Class(name=class_name, section=section, year=year, department_id=dept.id, is_active=True)
     db.session.add(cls)
     db.session.commit()
-    flash(f'Division "{section}" added to {dept.name}.', 'success')
+    
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json:
+        return jsonify({
+            'success': True,
+            'message': f'Division {section} added to {dept.name} Year {year}.',
+            'division': {
+                'id': cls.id,
+                'name': cls.name,
+                'section': cls.section,
+                'year': cls.year,
+                'students_count': 0
+            }
+        })
+    flash(f'Division "{section}" added to {dept.name} (Year {year}).', 'success')
     return redirect(url_for('admin.staff_log'))
 
 @admin_bp.route('/allot-class-department', methods=['POST'])
@@ -209,9 +232,12 @@ def allot_class_department():
 @admin_required
 def delete_class(id):
     cls = Class.query.get_or_404(id)
+    sec_name = cls.section
     db.session.delete(cls)
     db.session.commit()
-    flash(f'Division "{cls.section}" deleted.', 'success')
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json:
+        return jsonify({'success': True, 'message': f'Division {sec_name} deleted.'})
+    flash(f'Division "{sec_name}" deleted.', 'success')
     return redirect(url_for('admin.staff_log'))
 
 @admin_bp.route('/remove_faculty/<int:id>', methods=['POST'])
@@ -757,7 +783,7 @@ def staff_log():
         flash('Teacher account created', 'success')
         return redirect(url_for('admin.staff_log'))
     teachers = User.query.filter_by(role='teacher').all()
-    departments = Department.query.all()
+    departments = Department.query.order_by(Department.name).all()
     
     dept_stats = []
     for d in departments:
@@ -770,6 +796,14 @@ def staff_log():
             for s in c.subjects:
                 if s.name not in [ds['name'] for ds in dept_subjects]:
                     dept_subjects.append({'name': s.name, 'code': s.code})
+        
+        # Calculate division count per year
+        year_divs_count = {1: 0, 2: 0, 3: 0, 4: 0}
+        for c in cls_list:
+            yr = c.year or 1
+            if yr in year_divs_count:
+                year_divs_count[yr] += 1
+
         dept_stats.append({
             'id': d.id,
             'code': d.code,
@@ -777,7 +811,8 @@ def staff_log():
             'year': d.year or 1,
             'classes': cls_count,
             'students': stu_count,
-            'subjects': dept_subjects
+            'subjects': dept_subjects,
+            'year_divs_count': year_divs_count
         })
 
     # Group by year for display
@@ -787,14 +822,25 @@ def staff_log():
         dept_by_year[yr] = {'label': year_labels[yr], 'depts': [d for d in dept_stats if d['year'] == yr]}
 
     all_classes = Class.query.order_by(Class.name, Class.section).all()
-    return render_template('admin/staff_log.html', teachers=teachers, dept_stats=dept_stats, dept_by_year=dept_by_year, all_classes=all_classes)
+    return render_template('admin/staff_log.html', teachers=teachers, departments=departments, dept_stats=dept_stats, dept_by_year=dept_by_year, all_classes=all_classes)
 
 @admin_bp.route('/get_divisions/<int:dept_id>')
 @login_required
 @admin_required
 def get_divisions(dept_id):
-    classes = Class.query.filter_by(department_id=dept_id).all()
-    return jsonify([{'id': c.id, 'section': c.section} for c in classes])
+    classes = Class.query.filter_by(department_id=dept_id).order_by(Class.year, Class.section).all()
+    year_labels = {1: '1st Year (FY)', 2: '2nd Year (SY)', 3: '3rd Year (TY)', 4: '4th Year (BTech)'}
+    return jsonify([
+        {
+            'id': c.id,
+            'name': c.name,
+            'section': c.section,
+            'year': c.year or 1,
+            'year_label': year_labels.get(c.year or 1, f'Year {c.year}'),
+            'students_count': len(c.students)
+        }
+        for c in classes
+    ])
 
 @admin_bp.route('/get_subjects/<int:class_id>')
 @login_required

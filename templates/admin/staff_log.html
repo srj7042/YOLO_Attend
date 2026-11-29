@@ -71,7 +71,7 @@
 .modal-overlay.active { opacity: 1; pointer-events: auto; }
 
 .large-modal { 
-  background: var(--bg1); width: 560px; max-width: 90vw; border-radius: 18px; overflow: hidden; transform: translateY(20px); transition: transform 0.2s;
+  background: var(--bg1); width: 780px; max-width: 95vw; border-radius: 18px; overflow: hidden; transform: translateY(20px); transition: transform 0.2s;
   box-shadow: 0 24px 48px rgba(0,0,0,0.3); border: 1px solid var(--b0);
 }
 .modal-overlay.active .large-modal { transform: translateY(0); }
@@ -118,17 +118,88 @@
 {% endblock %}
 
 {% block content %}
-<div class="fac-header fu fu1" style="margin-top:0; margin-bottom: 24px;">
+<!-- Academic Departments Section -->
+<div class="fu fu1" style="margin-bottom: 34px;">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
+    <div>
+      <h2 style="font-family:var(--font-heading); font-size:22px; font-weight:800; color:var(--app-primary); margin-bottom:4px; display:flex; align-items:center; gap:8px;">
+        <i class="fas fa-sitemap" style="color:var(--brand);"></i> Academic Departments
+      </h2>
+      <p style="font-size:13px; color:var(--t2); margin:0;">
+        Click any department (AIML, COE, IT, AI, ENTC) to view & create year-wise classes and divisions
+      </p>
+    </div>
+    <div style="display:flex; gap:10px;">
+      <button class="btn-add-dept" onclick="openAddDeptModal()" style="padding:10px 18px; font-size:12px; font-weight:700; border-radius:10px; display:inline-flex; align-items:center; gap:6px;">
+        <i class="fas fa-plus"></i> Add Department
+      </button>
+    </div>
+  </div>
+
+  <div class="dept-grid">
+    {% for d in dept_stats %}
+    <div class="dept-card" onclick="openDeptModal('{{ d.name }}', '{{ d.code }}', '{{ d.id }}')" style="border-left: 4px solid var(--brand); cursor:pointer;">
+      <form action="{{ url_for('admin.delete_department', id=d.id) }}" method="POST" onsubmit="return confirm('Delete department {{ d.name }} and all associated classes?')">
+        <button type="submit" class="btn-card-del" onclick="event.stopPropagation()"><i class="fas fa-trash-can"></i></button>
+      </form>
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <span class="badge" style="background:rgba(91,45,142,0.12); color:var(--brand); font-weight:800; font-size:13px; font-family:var(--font-mono); padding:4px 10px; border-radius:8px;">
+          {{ d.code }}
+        </span>
+        <span style="font-size:12px; font-weight:700; color:var(--t2);">
+          <i class="fas fa-layer-group" style="margin-right:4px;"></i>{{ d.classes }} Divisions
+        </span>
+      </div>
+      
+      <div class="dept-name" style="font-size:18px; margin-bottom:12px; line-height:1.3;">{{ d.name }}</div>
+
+      <!-- Year-wise division pills preview -->
+      <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:6px; background:var(--bg0); padding:10px 12px; border-radius:10px; margin-bottom:14px; text-align:center;">
+        <div>
+          <div style="font-size:10px; font-weight:700; color:var(--t2); text-transform:uppercase;">1st Yr</div>
+          <div style="font-size:13px; font-weight:800; color:var(--t0);">{{ d.year_divs_count[1] if d.year_divs_count else 0 }}</div>
+        </div>
+        <div>
+          <div style="font-size:10px; font-weight:700; color:var(--t2); text-transform:uppercase;">2nd Yr</div>
+          <div style="font-size:13px; font-weight:800; color:var(--t0);">{{ d.year_divs_count[2] if d.year_divs_count else 0 }}</div>
+        </div>
+        <div>
+          <div style="font-size:10px; font-weight:700; color:var(--t2); text-transform:uppercase;">3rd Yr</div>
+          <div style="font-size:13px; font-weight:800; color:var(--t0);">{{ d.year_divs_count[3] if d.year_divs_count else 0 }}</div>
+        </div>
+        <div>
+          <div style="font-size:10px; font-weight:700; color:var(--t2); text-transform:uppercase;">4th Yr</div>
+          <div style="font-size:13px; font-weight:800; color:var(--t0);">{{ d.year_divs_count[4] if d.year_divs_count else 0 }}</div>
+        </div>
+      </div>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; color:var(--brand); font-weight:700;">
+        <span>Manage Year-wise Classes</span>
+        <i class="fas fa-arrow-right" style="font-size:11px;"></i>
+      </div>
+      <i class="fas fa-building dept-bg-icon"></i>
+    </div>
+    {% else %}
+    <div class="dept-card" style="border:1.5px dashed var(--b1); box-shadow:none; text-align:center; padding:36px; grid-column:1/-1;">
+      <i class="fas fa-sitemap" style="font-size:36px; color:var(--t2); margin-bottom:10px; opacity:0.4;"></i>
+      <div style="font-weight:700; color:var(--t1); font-size:15px;">No departments found</div>
+      <div style="font-size:13px; color:var(--t2); margin-top:4px;">Click "+ Add Department" above to add your college departments.</div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<!-- Faculty Directory Section -->
+<div class="fac-header fu fu2" style="margin-top:16px; margin-bottom: 20px;">
   <div>
-    <div class="fac-title" style="font-size: 26px;">Faculty Directory & Staff Log</div>
-    <div style="font-size: 13.5px; color: var(--t2); margin-top: 4px;">
-      Manage institutional teaching staff, assignments, and faculty credentials
+    <div class="fac-title" style="font-size: 22px;">Faculty Directory</div>
+    <div style="font-size: 13px; color: var(--t2); margin-top: 2px;">
+      Registered teaching staff, assignments, and faculty credentials
     </div>
   </div>
   <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
-    <button class="btn-add-dept" onclick="openAddDeptModal()"><i class="fas fa-plus"></i> Add Department</button>
-    <button class="btn bs" style="border-radius:10px; padding: 12px 20px; font-family:var(--font-mono); font-weight:700;" onclick="openAddSubjectModal()"><i class="fas fa-book-bookmark" style="margin-right:6px;"></i> Add Subject</button>
-    <button class="btn bp" style="border-radius:10px; padding: 12px 24px; font-family:var(--font-mono); font-weight:700;" onclick="openModal('modal-add-teacher')"><i class="fas fa-user-plus" style="margin-right:6px;"></i> Add Faculty</button>
+    <button class="btn bs" style="border-radius:10px; padding: 10px 18px; font-family:var(--font-mono); font-weight:700;" onclick="openAddSubjectModal()"><i class="fas fa-book-bookmark" style="margin-right:6px;"></i> Add Subject</button>
+    <button class="btn bp" style="border-radius:10px; padding: 10px 20px; font-family:var(--font-mono); font-weight:700;" onclick="openModal('modal-add-teacher')"><i class="fas fa-user-plus" style="margin-right:6px;"></i> Add Faculty</button>
   </div>
 </div>
 
@@ -165,34 +236,68 @@
   {% endif %}
 </div>
 
-<!-- Dynamic Overlay -->
+<!-- Dynamic Department Overlay -->
 <div class="modal-overlay" id="deptModalOverlay">
-  <div class="large-modal" onclick="event.stopPropagation()" style="max-height:90vh;overflow-y:auto;">
-    <div class="lmodal-header">
+  <div class="large-modal" onclick="event.stopPropagation()" style="width:780px; max-width:95vw; max-height:92vh; overflow-y:auto; border-radius:20px;">
+    <div class="lmodal-header" style="background: linear-gradient(135deg, #0F204C, #4B2075); color: #FFFFFF; padding: 24px 28px; position: relative;">
       <button class="lmodal-close" onclick="closeDeptModal()"><i class="fas fa-times"></i></button>
-      <div class="lmodal-tag">DEPARTMENT VIEW</div>
-      <div class="lmodal-title" id="mdlDeptTitle">Department</div>
-      <div class="lmodal-sub">Manage divisions, subjects & student records</div>
+      <div class="lmodal-tag" style="background:rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.3); font-size:11px; font-weight:700;">ACADEMIC DEPARTMENT</div>
+      <div class="lmodal-title" id="mdlDeptTitle" style="font-size:24px;">Department</div>
+      <div class="lmodal-sub" style="font-size:13px; opacity:0.85;">Manage year-wise classes, divisions, subjects & student records</div>
     </div>
-    <div class="lmodal-body">
-      <div class="lm-label">
-        <span>MANAGE DIVISIONS</span>
-        <span class="lm-actions"><a href="#" onclick="showAddDivForm()"><i class="fas fa-plus" style="margin-right:2px"></i> CREATE DIVISION</a></span>
-      </div>
-      
-      <div id="addDivForm" style="display:none; background:var(--bg0); padding:16px; border-radius:12px; margin-bottom:16px;">
-        <form action="{{ url_for('admin.add_class') }}" method="POST">
+    
+    <div class="lmodal-body" style="padding: 24px 28px;">
+      <!-- Create Division Box -->
+      <div style="background:var(--bg0); border:1px solid var(--b0); border-radius:14px; padding:18px; margin-bottom:24px; box-shadow:0 2px 8px rgba(0,0,0,0.02);">
+        <div style="font-family:var(--font-heading); font-size:13px; font-weight:800; color:var(--app-primary); text-transform:uppercase; margin-bottom:12px; display:flex; align-items:center; gap:6px;">
+          <i class="fas fa-plus-circle" style="color:var(--brand);"></i> Create New Class / Division
+        </div>
+        <form id="ajaxAddClassForm" onsubmit="createDivisionAjax(event)" style="display:grid; grid-template-columns: 180px 1fr auto; gap:12px; align-items:center;">
           <input type="hidden" name="dept_id" id="mdlDeptId">
-          <input name="section" class="fc" placeholder="Division Name (e.g. Div A)" required style="margin-bottom:12px;">
-          <div style="display:flex; gap:8px;">
-            <button type="submit" class="btn-purple" style="padding:8px 16px; font-size:12px;">Create</button>
-            <button type="button" class="btn bs" onclick="hideAddDivForm()" style="padding:8px 16px; font-size:12px;">Cancel</button>
+          <div>
+            <select name="year" id="divYearSelect" class="fc" style="height:42px; border-radius:10px; font-size:13px; font-weight:600;" required>
+              <option value="1">1st Year (FY)</option>
+              <option value="2">2nd Year (SY)</option>
+              <option value="3">3rd Year (TY)</option>
+              <option value="4">4th Year (BTech)</option>
+            </select>
+          </div>
+          <div>
+            <input name="section" id="divSectionInput" class="fc" placeholder="Division Name (e.g. A, B, C or Div 1)" required style="height:42px; border-radius:10px; font-size:13px; font-weight:600; text-transform:uppercase;">
+          </div>
+          <div>
+            <button type="submit" class="btn bp" style="height:42px; padding:0 20px; font-size:13px; font-weight:700; border-radius:10px; display:flex; align-items:center; gap:6px; white-space:nowrap;">
+              <i class="fas fa-plus"></i> Add Division
+            </button>
           </div>
         </form>
+        <div id="divisionAlert" style="display:none; margin-top:10px; font-size:12px; font-weight:600; padding:8px 12px; border-radius:8px;"></div>
       </div>
 
-      <!-- Division Radio Buttons -->
-      <div id="divRadios" style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:20px;"></div>
+      <!-- Year-wise divisions container -->
+      <div style="margin-bottom:24px;">
+        <div style="font-family:var(--font-heading); font-size:13.5px; font-weight:800; color:var(--t1); text-transform:uppercase; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center;">
+          <span>Year-Wise Classes & Divisions</span>
+          <span style="font-size:11.5px; color:var(--t2); font-weight:500;">Click division to select & manage</span>
+        </div>
+        
+        <div id="yearDivisionsContainer">
+          <!-- Dynamic Year Panels Rendered via JS -->
+        </div>
+      </div>
+
+      <!-- Selected Division Banner -->
+      <div id="selectedDivBanner" style="display:none; background:rgba(91,45,142,0.06); border:1px solid var(--brand); border-radius:12px; padding:12px 16px; margin-bottom:18px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <i class="fas fa-check-circle" style="color:var(--brand); font-size:15px;"></i>
+            <span style="font-weight:700; color:var(--t0); font-size:13.5px;" id="selectedDivText">Selected Division</span>
+          </div>
+          <button type="button" onclick="openAddSubjectModal(currentClassId)" class="btn bs" style="padding:6px 14px; font-size:12px; font-weight:700; border-radius:8px;">
+            <i class="fas fa-plus" style="margin-right:4px;"></i> Add Subject to this Division
+          </button>
+        </div>
+      </div>
 
       <!-- Subject Dropdown -->
       <div id="subjectSection" style="display:none; margin-bottom:20px;">
@@ -250,9 +355,9 @@
         </div>
       </div>
     </div>
-    <div class="engine-status"><span class="dot-eng"></span> SMARTSYNC ENGINE ACTIVE</div>
-    <div class="lmodal-footer">
-      <button class="btn-purple" onclick="closeDeptModal()">Close</button>
+    
+    <div class="lmodal-footer" style="padding: 16px 28px; background:var(--bg0); border-top:1px solid var(--b0); display:flex; justify-content:flex-end;">
+      <button class="btn bs" onclick="closeDeptModal()" style="font-weight:700; border-radius:10px; padding:10px 24px;">Close</button>
     </div>
   </div>
 </div>
@@ -373,47 +478,199 @@ let currentClassId = null;
 
 function openDeptModal(deptName, tagText, deptId) {
   currentDeptId = deptId;
-  document.getElementById('mdlDeptTitle').innerText = deptName;
+  currentClassId = null;
+  document.getElementById('mdlDeptTitle').innerText = deptName + (tagText ? ` (${tagText})` : '');
   document.getElementById('mdlDeptId').value = deptId;
   document.getElementById('importDeptName').value = deptName;
   
-  // Reset state
+  // Clear alerts and inputs
+  const alertBox = document.getElementById('divisionAlert');
+  if (alertBox) {
+    alertBox.style.display = 'none';
+    alertBox.textContent = '';
+  }
+  document.getElementById('divSectionInput').value = '';
+  
+  // Reset child sections
+  document.getElementById('selectedDivBanner').style.display = 'none';
   document.getElementById('subjectSection').style.display = 'none';
   document.getElementById('studentTableSection').style.display = 'none';
   document.getElementById('importSection').style.display = 'none';
   document.getElementById('exportBtnWrap').style.display = 'none';
   
-  // Fetch divisions and render as radio buttons
-  fetch(`/admin/get_divisions/${deptId}`)
-    .then(r => r.json())
-    .then(data => {
-      const container = document.getElementById('divRadios');
-      if(data.length === 0) {
-        container.innerHTML = '<div style="font-size:13px; color:var(--t2); text-align:center; padding:12px; width:100%;">No divisions created yet. Click "Create Division" above.</div>';
-      } else {
-        container.innerHTML = data.map(d => `
-          <label style="display:flex; align-items:center; gap:8px; padding:10px 18px; border-radius:10px; border:1px solid var(--b0); background:var(--bg0); cursor:pointer; font-weight:600; font-size:13px; color:var(--t0); transition:all 0.15s;">
-            <input type="radio" name="divRadio" value="${d.id}" 
-                   onchange="selectDivision(${d.id})"
-                   style="accent-color:var(--brand); width:16px; height:16px;">
-            <span>${deptName} - ${d.section}</span>
-            <form action="/admin/delete_class/${d.id}" method="POST" onsubmit="return confirm('Delete this division and all its students?')" style="margin-left:auto;">
-              <button type="submit" onclick="event.stopPropagation()" style="background:transparent; border:none; color:#D32F2F; cursor:pointer; font-size:12px;"><i class="fas fa-trash-can"></i></button>
-            </form>
-          </label>
-        `).join('');
-      }
-    });
-
+  // Load Year-wise divisions
+  loadDeptDivisions(deptId);
   document.getElementById('deptModalOverlay').classList.add('active');
 }
 
-function selectDivision(classId) {
+function loadDeptDivisions(deptId) {
+  const container = document.getElementById('yearDivisionsContainer');
+  container.innerHTML = '<div style="text-align:center; padding:24px; color:var(--t2);"><i class="fas fa-spinner fa-spin" style="margin-right:6px;"></i> Loading year-wise classes...</div>';
+  
+  fetch(`/admin/get_divisions/${deptId}`)
+    .then(r => r.json())
+    .then(divisions => {
+      renderYearWiseDivisions(divisions);
+    })
+    .catch(err => {
+      console.error(err);
+      container.innerHTML = '<div style="color:#D32F2F; text-align:center; padding:16px;">Failed to load divisions. Please retry.</div>';
+    });
+}
+
+function renderYearWiseDivisions(divisions) {
+  const years = [
+    { num: 1, label: '1st Year (FY)', icon: 'fa-1' },
+    { num: 2, label: '2nd Year (SY)', icon: 'fa-2' },
+    { num: 3, label: '3rd Year (TY)', icon: 'fa-3' },
+    { num: 4, label: '4th Year (Final Year)', icon: 'fa-4' }
+  ];
+  
+  const container = document.getElementById('yearDivisionsContainer');
+  let html = '';
+  
+  years.forEach(yr => {
+    const yrDivs = divisions.filter(d => (d.year || 1) === yr.num);
+    html += `
+      <div style="background:var(--bg0); border:1px solid var(--b0); border-radius:14px; padding:14px 18px; margin-bottom:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <div style="font-family:var(--font-heading); font-weight:800; font-size:13.5px; color:var(--app-primary); display:flex; align-items:center; gap:8px;">
+            <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--brand);"></span>
+            ${yr.label}
+            <span class="badge" style="font-size:10px; font-weight:800; padding:2px 8px; border-radius:6px; background:rgba(91,45,142,0.1); color:var(--brand);">${yrDivs.length} ${yrDivs.length === 1 ? 'Division' : 'Divisions'}</span>
+          </div>
+          <button type="button" onclick="quickAddDivision(${yr.num})" style="background:transparent; border:none; color:var(--brand); font-size:11.5px; font-weight:700; cursor:pointer;">
+            <i class="fas fa-plus"></i> Add Div to ${yr.label.split(' ')[0]}
+          </button>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:10px;">
+    `;
+    
+    if (yrDivs.length === 0) {
+      html += `<div style="font-size:12px; color:var(--t2); font-style:italic; padding:4px 0;">No divisions created in ${yr.label} yet. Use form above to add.</div>`;
+    } else {
+      yrDivs.forEach(d => {
+        const isSelected = (currentClassId === d.id);
+        const borderStyle = isSelected ? 'border:2px solid var(--brand); background:rgba(91,45,142,0.08);' : 'border:1.5px solid var(--b0); background:var(--bg1);';
+        html += `
+          <div class="div-pill-card" id="divPill_${d.id}" onclick="selectDivision(${d.id}, 'Year ${d.year} - Division ${d.section}')"
+               style="display:flex; align-items:center; gap:8px; padding:8px 14px; border-radius:10px; ${borderStyle} cursor:pointer; transition:all 0.15s; font-size:13px; font-weight:700; color:var(--t0);">
+            <i class="fas fa-layer-group" style="color:var(--brand); font-size:12px;"></i>
+            <span>Division ${d.section}</span>
+            <span style="font-size:11px; font-weight:500; color:var(--t2);">(${d.students_count || 0} students)</span>
+            <button type="button" onclick="event.stopPropagation(); deleteDivision(${d.id}, '${d.section}')" 
+                    title="Delete Division" style="background:transparent; border:none; color:#D32F2F; cursor:pointer; font-size:12px; padding:2px 4px; margin-left:4px; opacity:0.6; transition:opacity 0.2s;">
+              <i class="fas fa-trash-can"></i>
+            </button>
+          </div>
+        `;
+      });
+    }
+    
+    html += `</div></div>`;
+  });
+  
+  container.innerHTML = html;
+}
+
+function quickAddDivision(yrNum) {
+  document.getElementById('divYearSelect').value = yrNum;
+  document.getElementById('divSectionInput').focus();
+}
+
+function createDivisionAjax(event) {
+  event.preventDefault();
+  const deptId = document.getElementById('mdlDeptId').value;
+  const year = document.getElementById('divYearSelect').value;
+  const section = document.getElementById('divSectionInput').value.trim().toUpperCase();
+  const alertBox = document.getElementById('divisionAlert');
+  
+  if (!deptId || !section) {
+    if (alertBox) {
+      alertBox.style.display = 'block';
+      alertBox.style.background = '#FFEBEE';
+      alertBox.style.color = '#D32F2F';
+      alertBox.textContent = 'Please enter a division name.';
+    }
+    return;
+  }
+  
+  const formData = new FormData();
+  formData.append('dept_id', deptId);
+  formData.append('year', year);
+  formData.append('section', section);
+  
+  fetch('/admin/add_class', {
+    method: 'POST',
+    body: formData,
+    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+  })
+  .then(r => r.json().then(data => ({ status: r.status, body: data })))
+  .then(({ status, body }) => {
+    alertBox.style.display = 'block';
+    if (status === 200 && body.success) {
+      alertBox.style.background = '#E8F5E9';
+      alertBox.style.color = '#2DA84F';
+      alertBox.innerHTML = `<i class="fas fa-check-circle" style="margin-right:4px;"></i> ${body.message}`;
+      document.getElementById('divSectionInput').value = '';
+      loadDeptDivisions(deptId);
+      setTimeout(() => { alertBox.style.display = 'none'; }, 4000);
+    } else {
+      alertBox.style.background = '#FFEBEE';
+      alertBox.style.color = '#D32F2F';
+      alertBox.innerHTML = `<i class="fas fa-exclamation-triangle" style="margin-right:4px;"></i> ${body.message || 'Error creating division'}`;
+    }
+  })
+  .catch(err => {
+    console.error(err);
+    alertBox.style.display = 'block';
+    alertBox.style.background = '#FFEBEE';
+    alertBox.style.color = '#D32F2F';
+    alertBox.textContent = 'Network or server error while adding division.';
+  });
+}
+
+function deleteDivision(classId, sectionName) {
+  if (!confirm(`Delete Division ${sectionName} and all associated records?`)) return;
+  
+  fetch(`/admin/delete_class/${classId}`, {
+    method: 'POST',
+    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+  })
+  .then(r => r.json())
+  .then(data => {
+    loadDeptDivisions(currentDeptId);
+    if (currentClassId === classId) {
+      document.getElementById('selectedDivBanner').style.display = 'none';
+      document.getElementById('subjectSection').style.display = 'none';
+      document.getElementById('studentTableSection').style.display = 'none';
+      currentClassId = null;
+    }
+  })
+  .catch(err => {
+    console.error(err);
+    alert('Error deleting division.');
+  });
+}
+
+function selectDivision(classId, displayName) {
   currentClassId = classId;
-  // Highlight selected radio
-  document.querySelectorAll('#divRadios label').forEach(l => l.style.borderColor = 'var(--b0)');
-  const checked = document.querySelector(`input[name="divRadio"][value="${classId}"]`);
-  if(checked) checked.closest('label').style.borderColor = 'var(--brand)';
+  
+  // Highlight selected card visually
+  document.querySelectorAll('#yearDivisionsContainer .div-pill-card').forEach(el => {
+    el.style.border = '1.5px solid var(--b0)';
+    el.style.background = 'var(--bg1)';
+  });
+  const selectedPill = document.getElementById(`divPill_${classId}`);
+  if (selectedPill) {
+    selectedPill.style.border = '2px solid var(--brand)';
+    selectedPill.style.background = 'rgba(91,45,142,0.08)';
+  }
+  
+  // Show division banner
+  const banner = document.getElementById('selectedDivBanner');
+  banner.style.display = 'block';
+  document.getElementById('selectedDivText').textContent = displayName ? `Selected: ${displayName}` : 'Selected Division';
   
   // Show subject dropdown
   document.getElementById('subjectSection').style.display = 'block';
@@ -471,10 +728,7 @@ function loadStudentData() {
 
 function closeDeptModal() {
   document.getElementById('deptModalOverlay').classList.remove('active');
-  hideAddDivForm();
 }
-function showAddDivForm() { document.getElementById('addDivForm').style.display = 'block'; }
-function hideAddDivForm() { document.getElementById('addDivForm').style.display = 'none'; }
 
 function openAddDeptModal() {
   const overlay = document.getElementById('addDeptModalOverlay');
