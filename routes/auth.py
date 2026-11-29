@@ -1,6 +1,6 @@
 from flask import Blueprint, render_template, redirect, url_for, request, flash
 from flask_login import login_user, logout_user, login_required, current_user
-from models import User
+from models import User, Department
 from utils.auth_utils import (
     find_user_by_identifier, redirect_to_role_dashboard, log_audit_event,
     is_safe_url, generate_next_employee_id
@@ -57,6 +57,30 @@ def register():
         username = request.form.get('username', '').strip()
         email = request.form.get('email', '').strip()
         password = request.form.get('password', '')
+        role = request.form.get('role', 'teacher').strip().lower()
+        dept_val = request.form.get('department', '').strip()
+
+        if not name or not username or not email or not password:
+            flash('All fields are required.', 'error')
+            return redirect(url_for('auth.register'))
+
+        if role not in ('teacher', 'hod'):
+            flash('Please select a valid role (Teacher or HOD).', 'error')
+            return redirect(url_for('auth.register'))
+
+        if not dept_val:
+            flash('Please select a department. Each faculty or HOD must belong to one department.', 'error')
+            return redirect(url_for('auth.register'))
+
+        # Look up selected department by name or code
+        dept = Department.query.filter(
+            (db.func.lower(Department.name) == dept_val.lower()) |
+            (db.func.lower(Department.code) == dept_val.lower())
+        ).first()
+
+        if not dept:
+            flash('Selected department was not found. Please choose a valid department.', 'error')
+            return redirect(url_for('auth.register'))
 
         if User.query.filter(db.func.lower(User.username) == username.lower()).first():
             flash('Username is already taken. Please choose another.', 'error')
@@ -67,30 +91,41 @@ def register():
             return redirect(url_for('auth.register'))
 
         try:
-            emp_id = generate_next_employee_id('TCH')
-            new_teacher = User(
+            prefix = 'HOD' if role == 'hod' else 'TCH'
+            emp_id = generate_next_employee_id(prefix)
+            designation = 'Head of Department' if role == 'hod' else 'Faculty'
+
+            new_user = User(
                 name=name,
                 username=username,
                 email=email,
-                role='teacher',
+                role=role,
                 employee_id=emp_id,
-                department='Pending',
+                department=dept.name,
+                designation=designation,
                 is_active_account=False
             )
-            new_teacher.set_password(password)
+            new_user.set_password(password)
 
-            db.session.add(new_teacher)
+            db.session.add(new_user)
             db.session.commit()
 
-            log_audit_event('user_registered', user_id=new_teacher.id, username=new_teacher.username, description="New teacher registration pending approval")
-            flash('Registration successful! Please wait for administrator approval before logging in.', 'success')
+            role_label = 'Head of Department (HOD)' if role == 'hod' else 'Faculty / Teacher'
+            log_audit_event(
+                'user_registered',
+                user_id=new_user.id,
+                username=new_user.username,
+                description=f"New {role.upper()} registration for {dept.name} pending approval"
+            )
+            flash(f'Registration successful as {role_label} for {dept.name} ({dept.code})! Please wait for administrator approval before logging in.', 'success')
             return redirect(url_for('auth.login'))
         except Exception as e:
             db.session.rollback()
             flash('An error occurred during registration. Please try again.', 'error')
             return redirect(url_for('auth.register'))
 
-    return render_template('auth/register.html')
+    departments = Department.query.order_by(Department.name).all()
+    return render_template('auth/register.html', departments=departments)
 
 @auth_bp.route('/forgot-password', methods=['GET', 'POST'])
 def forgot_password():

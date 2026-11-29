@@ -288,8 +288,8 @@ body {
       <div class="brand-name">SmartAttend</div>
     </div>
     
-    <div class="hero-title">Elevate<br>Campus<br>Administration</div>
-    <div class="hero-subtitle">Create an Admin account to oversee attendance, manage classes, and access powerful analytics.</div>
+    <div class="hero-title">Academic<br>Faculty &<br>HOD Portal</div>
+    <div class="hero-subtitle">Register your account as a Teacher or Head of Department to manage classes, attendance sessions, and student performance.</div>
     
     <div class="footer-text">
       © 2024 SMARTATTEND AI. PRECISION IN EDUCATION.
@@ -298,8 +298,8 @@ body {
 
   <div class="login-right">
     <div class="form-container">
-      <div class="login-title">Create Admin Account</div>
-      <div class="login-sub">Register to manage your institution's attendance.</div>
+      <div class="login-title">Create Account</div>
+      <div class="login-sub">Register as Teacher or Head of Department for your department.</div>
 
       {% with messages = get_flashed_messages(with_categories=true) %}
       {% for cat, msg in messages %}
@@ -311,7 +311,37 @@ body {
           <div class="input-label">Full Name</div>
           <div class="input-wrap">
             <i class="input-ico fas fa-id-card"></i>
-            <input type="text" name="name" class="fc" placeholder="e.g. Priyanshi Sharma" required>
+            <input type="text" name="name" class="fc" placeholder="e.g. Dr. Priyanshi Sharma" required>
+          </div>
+        </div>
+
+        <div class="input-group">
+          <div class="input-label">Account Role</div>
+          <div class="input-wrap">
+            <i class="input-ico fas fa-user-tag"></i>
+            <select name="role" class="fc" required style="cursor:pointer; appearance:auto; -webkit-appearance:auto;">
+              <option value="teacher" selected>Teacher / Faculty</option>
+              <option value="hod">Head of Department (HOD)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="input-group">
+          <div class="input-label" style="display:flex; justify-content:space-between; align-items:center;">
+            <span>Department</span>
+            <span style="font-size:10px; color:var(--primary); font-weight:700;">Select Only One</span>
+          </div>
+          <div class="input-wrap">
+            <i class="input-ico fas fa-building"></i>
+            <select name="department" class="fc" required style="cursor:pointer; appearance:auto; -webkit-appearance:auto;">
+              <option value="" disabled selected>-- Select Your Department --</option>
+              {% for d in departments %}
+              <option value="{{ d.name }}">{{ d.name }} ({{ d.code }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">
+            <i class="fas fa-info-circle" style="margin-right:3px;"></i> Select the single academic department you belong to.
           </div>
         </div>
 
@@ -319,7 +349,7 @@ body {
           <div class="input-label">Username</div>
           <div class="input-wrap">
             <i class="input-ico fas fa-user"></i>
-            <input type="text" name="username" class="fc" placeholder="e.g. admin_ps" required>
+            <input type="text" name="username" class="fc" placeholder="e.g. p_sharma" required>
           </div>
         </div>
 
@@ -327,7 +357,7 @@ body {
           <div class="input-label">Email Address</div>
           <div class="input-wrap">
             <i class="input-ico fas fa-envelope"></i>
-            <input type="email" name="email" class="fc" placeholder="admin@institute.edu" required>
+            <input type="email" name="email" class="fc" placeholder="faculty@institute.edu" required>
           </div>
         </div>
         
@@ -345,7 +375,7 @@ body {
       </form>
 
       <div class="signup-link">
-        Already have an account? <a href="{{ url_for('auth.login') }}">Sign In As Admin</a>
+        Already have an account? <a href="{{ url_for('auth.login') }}">Sign In</a>
       </div>
     </div>
   </div>
