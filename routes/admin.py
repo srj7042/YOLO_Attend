@@ -280,17 +280,21 @@ def add_department():
     name = request.form.get('dept_name', '').strip()
     code = request.form.get('dept_code', '').strip().upper()
     year = int(request.form.get('dept_year', 1))
+    duration = int(request.form.get('dept_duration', 4) or 4)
+    start_year = int(request.form.get('start_academic_year') or 2026)
     if not name or not code:
         flash('Department name and code are required.', 'error')
         return redirect(url_for('admin.staff_log'))
-    if Department.query.filter_by(name=name, year=year).first():
-        flash(f'Department "{name}" for that year already exists.', 'warning')
+    if Department.query.filter_by(code=code, course_duration=duration, start_academic_year=start_year).first():
+        flash(f'Department "{name}" ({code}) already exists for {duration} years from {start_year}.', 'warning')
         return redirect(url_for('admin.staff_log'))
-    dept = Department(name=name, code=code, year=year)
+    dept = Department(name=name, code=code, year=year, course_duration=duration, start_academic_year=start_year)
     db.session.add(dept)
+    db.session.flush()
+    for i in range(1, duration + 1):
+        db.session.add(Class(name=f"{code}{i:03d}", section=str(i), year=i, department_id=dept.id, is_active=True))
     db.session.commit()
-    year_labels = {1: 'First Year', 2: 'Second Year', 3: 'Third Year', 4: 'BTech/Final Year'}
-    flash(f'Department "{name}" ({year_labels.get(year, "")}) created successfully.', 'success')
+    flash(f'Department "{name}" created with {duration} year-wise classes.', 'success')
     return redirect(url_for('admin.staff_log'))
 
 @admin_bp.route('/add_subject', methods=['POST'])
@@ -746,8 +750,13 @@ def analytics():
 @admin_required
 def staff_log():
     if request.method == 'POST':
+        dept_id = request.form.get('dept_id')
+        dept = Department.query.get(int(dept_id)) if dept_id and str(dept_id).isdigit() else None
+        if not dept:
+            flash('Please select a valid department.', 'error')
+            return redirect(url_for('admin.staff_log'))
         t = User(username=request.form['username'], name=request.form['name'], role='teacher',
-                 email=request.form.get('email',''), department=request.form.get('department',''),
+                 email=request.form.get('email',''), department=dept.code,
                  employee_id=request.form.get('employee_id',''))
         t.set_password(request.form['password'])
         db.session.add(t)
@@ -773,6 +782,8 @@ def staff_log():
             'code': d.code,
             'name': d.name,
             'year': d.year or 1,
+            'course_duration': d.course_duration,
+            'start_academic_year': d.start_academic_year,
             'classes': cls_count,
             'students': stu_count,
             'subjects': dept_subjects
@@ -785,7 +796,7 @@ def staff_log():
         dept_by_year[yr] = {'label': year_labels[yr], 'depts': [d for d in dept_stats if d['year'] == yr]}
 
     all_classes = Class.query.order_by(Class.name, Class.section).all()
-    return render_template('admin/staff_log.html', teachers=teachers, dept_stats=dept_stats, dept_by_year=dept_by_year, all_classes=all_classes)
+    return render_template('admin/staff_log.html', teachers=teachers, departments=departments, dept_stats=dept_stats, dept_by_year=dept_by_year, all_classes=all_classes)
 
 @admin_bp.route('/get_divisions/<int:dept_id>')
 @login_required
