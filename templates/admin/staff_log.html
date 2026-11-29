@@ -130,22 +130,6 @@
 })();
 </script>
 
-<form method="GET" action="{{ url_for('admin.staff_log') }}" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:18px;">
-  <select name="year" class="lm-select" style="padding:10px 14px;border:1px solid var(--b0);border-radius:10px;font-family:var(--font-body);font-size:14px;background:var(--bg0);color:var(--t0);min-width:150px;">
-    <option value="">All Years</option>
-    <option value="1">First Year (FY)</option>
-    <option value="2">Second Year (SY)</option>
-    <option value="3">Third Year (TY)</option>
-    <option value="4">BTech / Final Year</option>
-  </select>
-  <select name="branch" class="lm-select" style="padding:10px 14px;border:1px solid var(--b0);border-radius:10px;font-family:var(--font-body);font-size:14px;background:var(--bg0);color:var(--t0);min-width:180px;">
-    <option value="">All Branches</option>
-    {% for b in dept_stats | map(attribute='code') | unique | list %}<option value="{{ b }}">{{ b }}</option>{% endfor %}
-  </select>
-  <button type="submit" class="btn bs" style="padding:10px 18px;">Filter</button>
-  <a class="btn bs" style="padding:10px 18px;" href="{{ url_for('admin.staff_log') }}">Reset</a>
-</form>
-
 {% for yr_key in [1, 2, 3, 4] %}
   {% set yr_data = dept_by_year[yr_key] %}
   <div class="year-section fu">
