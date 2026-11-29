@@ -214,8 +214,15 @@
         {{ t.name[:2]|upper }}
       </div>
       <div class="fac-info">
-        <div class="fac-name">{{ t.name }}</div>
-        <div class="fac-role">{{ t.department }}</div>
+        <div class="fac-name" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <span>{{ t.name }}</span>
+          {% if t.role == 'hod' %}
+          <span class="badge" style="background:rgba(91,45,142,0.15); color:#5B2D8E; font-size:10px; font-weight:800; padding:2px 6px; border-radius:4px; border:1px solid #5B2D8E;">HOD</span>
+          {% else %}
+          <span class="badge" style="background:rgba(15,32,76,0.12); color:#0F204C; font-size:10px; font-weight:700; padding:2px 6px; border-radius:4px;">Faculty</span>
+          {% endif %}
+        </div>
+        <div class="fac-role">{{ t.department }} &bull; <strong>{{ t.employee_id or 'N/A' }}</strong></div>
         {% for s in t.subjects %}
         <div class="fac-subj"><i class="fas fa-book" style="width:16px;color:var(--t2);text-align:center;"></i> {{ s.name }}</div>
         {% endfor %}

@@ -898,7 +898,7 @@ def staff_log():
             flash(f'Error creating teacher account: {str(e)}', 'error')
             return redirect(url_for('admin.staff_log'))
 
-    teachers = User.query.filter_by(role='teacher').all()
+    teachers = User.query.filter(User.role.in_(['teacher', 'hod'])).order_by(User.name.asc()).all()
     departments = Department.query.order_by(Department.name).all()
     
     dept_stats = []

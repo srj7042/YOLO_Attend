@@ -243,20 +243,6 @@ def seed_missing_demo_accounts():
 def seed_demo_staff(dept_name):
     from models import User
 
-    # HOD
-    if not User.query.filter_by(username='HOD001').first():
-        hod = User(
-            username='HOD001',
-            name='Dr. Robert Vance',
-            role='hod',
-            email='hod.cse@smartattend.edu',
-            department=dept_name,
-            employee_id='HOD001',
-            is_active_account=True
-        )
-        hod.set_password('hod123')
-        db.session.add(hod)
-
     # Director
     if not User.query.filter_by(username='DIR001').first():
         director = User(

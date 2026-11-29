@@ -477,7 +477,7 @@ def faculty():
     page = request.args.get('page', 1, type=int)
 
     q = User.query.filter(
-        User.role == 'teacher',
+        User.role.in_(['teacher', 'hod']),
         or_(
             func.lower(User.department) == dept.name.lower(),
             func.lower(User.department) == dept.code.lower()
