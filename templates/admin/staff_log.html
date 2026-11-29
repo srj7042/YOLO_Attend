@@ -146,28 +146,41 @@
   <a class="btn bs" style="padding:10px 18px;" href="{{ url_for('admin.staff_log') }}">Reset</a>
 </form>
 
-{% for d in dept_stats %}
-<div class="year-section fu">
-    <div class="dept-grid">
-      <div class="dept-card" onclick="openDeptModal('{{ d.name }}', '{{ d.code }}', '{{ d.id }}')">
-        <form action="{{ url_for('admin.delete_department', id=d.id) }}" method="POST" onsubmit="return confirm('Delete this department and all associated records?')">
-          <button type="submit" class="btn-card-del" onclick="event.stopPropagation()"><i class="fas fa-trash-can"></i></button>
-        </form>
-        <div class="dept-code">{{ d.code }}</div>
-        <div class="dept-name">{{ d.name }}</div>
-        <div class="dept-meta">{{ d.classes }} Divisions &bull; {{ d.students }} Students</div>
-        <div class="dept-meta">Duration: {{ d.course_duration }} yrs &bull; Start: {{ d.start_academic_year }}</div>
-        {% if d.subjects %}
-        <div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:8px;">
-          {% for s in d.subjects %}
-          <span style="background:rgba(91,45,142,0.1); color:var(--brand); font-size:10px; font-weight:700; padding:2px 8px; border-radius:6px;">{{ s.name }}</span>
-          {% endfor %}
-        </div>
-        {% endif %}
-        <i class="fas fa-building dept-bg-icon"></i>
-      </div>
+{% for yr_key in [1, 2, 3, 4] %}
+  {% set yr_data = dept_by_year[yr_key] %}
+  <div class="year-section fu">
+    <div class="year-title">
+      <span class="year-title-span">{{ yr_data.label }}</span>
     </div>
-</div>
+    <div class="dept-grid">
+      {% if yr_data.depts|length > 0 %}
+        {% for d in yr_data.depts %}
+        <div class="dept-card" onclick="openDeptModal('{{ d.name }}', '{{ d.code }}', '{{ d.id }}')">
+          <form action="{{ url_for('admin.delete_department', id=d.id) }}" method="POST" onsubmit="return confirm('Delete this department and all associated records?')">
+            <button type="submit" class="btn-card-del" onclick="event.stopPropagation()"><i class="fas fa-trash-can"></i></button>
+          </form>
+          <div class="dept-code">{{ d.code }}</div>
+          <div class="dept-name">{{ d.name }}</div>
+          <div class="dept-meta">{{ d.classes }} Divisions &bull; {{ d.students }} Students</div>
+          <div class="dept-meta">Duration: {{ d.course_duration }} yrs &bull; Start: {{ d.start_academic_year }}</div>
+          {% if d.subjects %}
+          <div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:8px;">
+            {% for s in d.subjects %}
+            <span style="background:rgba(91,45,142,0.1); color:var(--brand); font-size:10px; font-weight:700; padding:2px 8px; border-radius:6px;">{{ s.name }}</span>
+            {% endfor %}
+          </div>
+          {% endif %}
+          <i class="fas fa-building dept-bg-icon"></i>
+        </div>
+        {% endfor %}
+      {% else %}
+        <div class="dept-card" style="border:1px dashed #DDD; box-shadow:none; text-align:center; padding: 36px; grid-column: 1 / -1; cursor:default; opacity:0.6;" onclick="">
+          <div style="font-size:20px; color:#CCC; margin-bottom:6px;"><i class="fas fa-folder-open"></i></div>
+          <div class="dept-meta">No departments in {{ yr_data.label }}. Click "Add Department" to create one.</div>
+        </div>
+      {% endif %}
+    </div>
+  </div>
 {% endfor %}
 
 <div class="fac-header fu fu3">
