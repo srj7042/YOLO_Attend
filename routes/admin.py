@@ -2,6 +2,7 @@ from flask import Blueprint, render_template, redirect, url_for, request, flash,
 from flask_login import login_required, current_user
 from functools import wraps
 from extensions import db
+from sqlalchemy import or_, and_, func
 from sqlalchemy.exc import IntegrityError
 from models import User, Department, Class, Subject, Student, StudentTrainingImage, AttendanceRecord, ApprovalRequest, PendingStudent, AuditLog, generate_registration_and_roll_number
 from datetime import datetime, date, timedelta
