@@ -78,7 +78,7 @@ class StudentBiometricIndex:
         per_face_stats = {}
 
         for face_idx in range(len(faces_mat)):
-            row_sims = similarity_matrix[face_idx]
+            row_sims = similarity_matrix[face_idx].tolist()
             f_id = f"{img_idx}_{face_idx}"
             best_student_id = None
             best_score = -1.0
@@ -90,13 +90,14 @@ class StudentBiometricIndex:
                 if n_dots == 0:
                     continue
                 elif n_dots == 1:
-                    comb_score = float(dots[0])
+                    comb_score = dots[0]
                 elif n_dots <= 3:
-                    max_s = float(np.max(dots))
-                    comb_score = 0.65 * float(np.mean(dots)) + 0.35 * max_s
+                    max_s = max(dots)
+                    comb_score = 0.65 * (sum(dots) / n_dots) + 0.35 * max_s
                 else:
-                    max_s = float(np.max(dots))
-                    top3_avg = float(np.mean(np.partition(dots, -3)[-3:]))
+                    dots.sort()
+                    max_s = dots[-1]
+                    top3_avg = (dots[-1] + dots[-2] + dots[-3]) / 3.0
                     comb_score = 0.65 * top3_avg + 0.35 * max_s
                 student_scores[s_id] = comb_score
 

@@ -219,9 +219,24 @@ def delete_class(id):
 @admin_required
 def remove_faculty(id):
     user = User.query.get_or_404(id)
-    db.session.delete(user)
-    db.session.commit()
-    flash(f'Faculty {user.name} deleted from database.', 'success')
+    if user.id == current_user.id:
+        flash('You cannot delete your own account.', 'error')
+        return redirect(url_for('admin.staff_log'))
+    try:
+        from models import Subject, SubjectTeacherAssignment, ClassTeacherAssignment, TimetableEntry, Notification
+        # Unlink direct teacher assignments from subjects
+        Subject.query.filter_by(teacher_id=user.id).update({'teacher_id': None})
+        # Remove teacher-specific relational records
+        SubjectTeacherAssignment.query.filter_by(teacher_id=user.id).delete()
+        ClassTeacherAssignment.query.filter_by(teacher_id=user.id).delete()
+        TimetableEntry.query.filter_by(teacher_id=user.id).delete()
+        Notification.query.filter_by(user_id=user.id).delete()
+        db.session.delete(user)
+        db.session.commit()
+        flash(f'Faculty {user.name} deleted from database.', 'success')
+    except Exception as e:
+        db.session.rollback()
+        flash(f'Error deleting faculty {user.name}: {str(e)}', 'error')
     return redirect(url_for('admin.staff_log'))
 
 @admin_bp.route('/settings')
