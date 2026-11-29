@@ -474,9 +474,17 @@ def preview_csv():
     reader = csv.DictReader(stream)
 
     def _get_val(row, *keys):
+        # 1. Exact match
         for k in keys:
             if k in row and row[k] is not None:
                 val = str(row[k]).strip()
+                if val:
+                    return val
+        # 2. Case-insensitive and trimmed match
+        norm_keys = [k.strip().lower() for k in keys]
+        for rk, rv in row.items():
+            if rk and rk.strip().lower() in norm_keys and rv is not None:
+                val = str(rv).strip()
                 if val:
                     return val
         return ''
@@ -567,9 +575,17 @@ def import_csv():
     reader = csv.DictReader(stream)
 
     def _get_val(row, *keys):
+        # 1. Exact match
         for k in keys:
             if k in row and row[k] is not None:
                 val = str(row[k]).strip()
+                if val:
+                    return val
+        # 2. Case-insensitive and trimmed match
+        norm_keys = [k.strip().lower() for k in keys]
+        for rk, rv in row.items():
+            if rk and rk.strip().lower() in norm_keys and rv is not None:
+                val = str(rv).strip()
                 if val:
                     return val
         return ''

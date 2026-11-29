@@ -52,6 +52,33 @@
 .fac-title { font-family: var(--font-heading); font-size: 24px; font-weight: 800; color: var(--app-primary); }
 .fac-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 16px; margin-bottom: 40px;}
 
+.fac-pill {
+  border: 1px solid var(--b0);
+  background: var(--bg0);
+  color: var(--t1);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 14px;
+  border-radius: 20px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  font-family: var(--font-mono);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.fac-pill:hover {
+  background: var(--bg2);
+  border-color: var(--brand);
+  color: var(--brand);
+}
+.fac-pill.active {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff !important;
+  box-shadow: 0 2px 8px rgba(15, 32, 76, 0.25);
+}
+
 .fac-card {
   background: var(--bg1); border-radius: 16px; padding: 22px;
   box-shadow: 0 4px 15px rgba(0,0,0,0.04); display: flex; gap: 18px; align-items: flex-start;
@@ -190,7 +217,7 @@
 </div>
 
 <!-- Faculty Directory Section -->
-<div class="fac-header fu fu2" style="margin-top:16px; margin-bottom: 20px;">
+<div class="fac-header fu fu2" style="margin-top:24px; margin-bottom: 16px;">
   <div>
     <div class="fac-title" style="font-size: 22px;">Faculty Directory</div>
     <div style="font-size: 13px; color: var(--t2); margin-top: 2px;">
@@ -203,10 +230,72 @@
   </div>
 </div>
 
-<div class="fac-grid fu fu3">
+<!-- Faculty Department & Search Filter Bar -->
+<div style="background:var(--bg1); border:1px solid var(--b0); border-radius:16px; padding:16px 20px; margin-bottom:20px; display:flex; flex-direction:column; gap:14px; box-shadow:0 2px 8px rgba(0,0,0,0.03);">
+  <!-- Row 1: Search, Department Dropdown, Role Select, Reset & Counter -->
+  <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:center; justify-content:space-between;">
+    <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:center; flex:1; min-width:280px;">
+      
+      <!-- Live Search Box -->
+      <div style="position:relative; flex:1; min-width:220px; max-width:340px;">
+        <i class="fas fa-magnifying-glass" style="position:absolute; left:14px; top:50%; transform:translateY(-50%); color:var(--t2); font-size:13px;"></i>
+        <input type="text" id="facultySearchInput" class="fc" placeholder="Search faculty name, ID, subject..." oninput="filterFacultyDirectory()" style="padding-left:38px; border-radius:10px; font-size:13px; height:40px; margin:0; width:100%;">
+      </div>
+
+      <!-- Department Dropdown -->
+      <div style="min-width:220px; max-width:300px;">
+        <select id="facultyDeptSelect" class="fc" onchange="onFacultyDeptSelectChange(this.value)" style="border-radius:10px; font-size:13px; height:40px; margin:0; width:100%; cursor:pointer;">
+          <option value="">All Departments</option>
+          {% for d in departments %}
+          <option value="{{ d.name }}">{{ d.code }} - {{ d.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <!-- Role Filter -->
+      <div style="min-width:140px;">
+        <select id="facultyRoleSelect" class="fc" onchange="filterFacultyDirectory()" style="border-radius:10px; font-size:13px; height:40px; margin:0; width:100%; cursor:pointer;">
+          <option value="">All Roles</option>
+          <option value="hod">HODs Only</option>
+          <option value="teacher">Teachers Only</option>
+        </select>
+      </div>
+
+      <!-- Reset Button -->
+      <button type="button" class="btn bs" onclick="resetFacultyDirectoryFilters()" style="border-radius:10px; height:40px; padding:0 14px; font-size:12px; font-weight:700; color:var(--t2);" title="Reset filters">
+        <i class="fas fa-rotate-left" style="margin-right:6px;"></i> Reset
+      </button>
+    </div>
+
+    <!-- Live Counter Badge -->
+    <div style="font-size:13px; font-weight:600; color:var(--t2); background:var(--bg0); padding:8px 14px; border-radius:8px; border:1px solid var(--b0); white-space:nowrap;">
+      Showing <strong id="facultyShownCount" style="color:var(--brand); font-size:14px;">{{ teachers|length }}</strong> of {{ teachers|length }} faculty
+    </div>
+  </div>
+
+  <!-- Row 2: Quick Department Filter Pills -->
+  <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+    <span style="font-size:11px; font-weight:800; color:var(--t2); text-transform:uppercase; letter-spacing:0.5px; margin-right:4px;">Filter Dept:</span>
+    <button type="button" class="fac-pill active" data-dept="" data-code="" onclick="setFacultyDeptPill('', this, '')">All</button>
+    {% for d in departments %}
+    <button type="button" class="fac-pill" data-dept="{{ d.name }}" data-code="{{ d.code }}" onclick="setFacultyDeptPill('{{ d.name }}', this, '{{ d.code }}')">
+      {{ d.code }}
+    </button>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="fac-grid fu fu3" id="facultyGridContainer">
   {% if teachers and teachers|length > 0 %}
     {% for t in teachers if t.is_active_account %}
-    <div class="fac-card" style="position:relative;">
+    <div class="fac-card" 
+         data-dept="{{ (t.department or '')|lower }}" 
+         data-name="{{ (t.name or '')|lower }}" 
+         data-empid="{{ (t.employee_id or '')|lower }}" 
+         data-role="{{ (t.role or '')|lower }}" 
+         data-email="{{ (t.email or '')|lower }}"
+         data-subjects="{% for s in t.subjects %}{{ s.name|lower }} {% endfor %}"
+         style="position:relative;">
       <form action="{{ url_for('admin.remove_faculty', id=t.id) }}" method="POST" onsubmit="return confirm('Remove faculty status for {{ t.name }}? Account will be deactivated but data preserved.')">
         <button type="submit" class="btn-card-del"><i class="fas fa-trash-can"></i></button>
       </form>
@@ -241,6 +330,14 @@
     No faculty registered yet. Teachers will appear here once they sign up and are approved.
   </div>
   {% endif %}
+
+  <!-- Filter No Results Message -->
+  <div id="facultyNoResults" style="display:none; grid-column:1/-1; text-align:center; padding:48px 0; color:var(--t2);">
+    <i class="fas fa-filter-circle-xmark" style="font-size:36px; display:block; margin-bottom:12px; opacity:0.35; color:var(--brand);"></i>
+    <div style="font-size:16px; font-weight:700; color:var(--t0); margin-bottom:4px;">No faculty match the selected filter</div>
+    <div style="font-size:13px; color:var(--t2); margin-bottom:16px;">Try selecting another department or clearing the search query.</div>
+    <button type="button" class="btn bs" onclick="resetFacultyDirectoryFilters()" style="border-radius:8px; font-weight:700; font-size:12px;">Clear Filters</button>
+  </div>
 </div>
 
 <!-- Dynamic Department Overlay -->
@@ -776,5 +873,129 @@ document.getElementById('addDeptModalOverlay').addEventListener('click', functio
 document.getElementById('addSubjectModalOverlay').addEventListener('click', function(e) {
   if(e.target === this) closeAddSubjectModal();
 });
+
+// --- Faculty Directory Department & Realtime Search Filtering ---
+let currentFacultyDeptName = '';
+let currentFacultyDeptCode = '';
+
+function setFacultyDeptPill(deptName, btn, deptCode) {
+  currentFacultyDeptName = deptName || '';
+  currentFacultyDeptCode = deptCode || '';
+
+  // Update active pill UI
+  document.querySelectorAll('.fac-pill').forEach(p => p.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+
+  // Sync dropdown
+  const deptSelect = document.getElementById('facultyDeptSelect');
+  if (deptSelect) {
+    deptSelect.value = deptName || '';
+  }
+
+  filterFacultyDirectory();
+}
+
+function onFacultyDeptSelectChange(deptName) {
+  currentFacultyDeptName = deptName || '';
+  
+  // Find matching pill by data-dept
+  let foundPill = null;
+  document.querySelectorAll('.fac-pill').forEach(p => {
+    if (p.getAttribute('data-dept') === deptName) {
+      p.classList.add('active');
+      foundPill = p;
+      currentFacultyDeptCode = p.getAttribute('data-code') || '';
+    } else {
+      p.classList.remove('active');
+    }
+  });
+
+  if (!foundPill && !deptName) {
+    const allPill = document.querySelector('.fac-pill[data-dept=""]');
+    if (allPill) allPill.classList.add('active');
+    currentFacultyDeptCode = '';
+  }
+
+  filterFacultyDirectory();
+}
+
+function filterFacultyDirectory() {
+  const search = (document.getElementById('facultySearchInput')?.value || '').trim().toLowerCase();
+  const deptFilterName = (currentFacultyDeptName || '').trim().toLowerCase();
+  const deptFilterCode = (currentFacultyDeptCode || '').trim().toLowerCase();
+  const roleFilter = (document.getElementById('facultyRoleSelect')?.value || '').trim().toLowerCase();
+
+  const cards = document.querySelectorAll('#facultyGridContainer .fac-card');
+  let visibleCount = 0;
+
+  cards.forEach(card => {
+    const cardDept = (card.getAttribute('data-dept') || '').toLowerCase();
+    const cardName = (card.getAttribute('data-name') || '').toLowerCase();
+    const cardEmpId = (card.getAttribute('data-empid') || '').toLowerCase();
+    const cardRole = (card.getAttribute('data-role') || '').toLowerCase();
+    const cardEmail = (card.getAttribute('data-email') || '').toLowerCase();
+    const cardSubjects = (card.getAttribute('data-subjects') || '').toLowerCase();
+
+    // 1. Department match: matches either full department name or short code or acronym
+    let matchDept = true;
+    if (deptFilterName || deptFilterCode) {
+      const matchName = deptFilterName && (cardDept.includes(deptFilterName) || deptFilterName.includes(cardDept));
+      const matchCode = deptFilterCode && (cardDept.includes(deptFilterCode) || deptFilterCode.includes(cardDept));
+      
+      // Keyword matching for common codes like AIML, COE, IT
+      let matchKeyword = false;
+      if (deptFilterCode === 'aiml' && (cardDept.includes('artificial') || cardDept.includes('machine learning') || cardDept.includes('ai'))) {
+        matchKeyword = true;
+      } else if (deptFilterCode === 'coe' && (cardDept.includes('computer') || cardDept.includes('cse'))) {
+        matchKeyword = true;
+      } else if (deptFilterCode === 'it' && (cardDept.includes('information') || cardDept.includes('it'))) {
+        matchKeyword = true;
+      }
+
+      matchDept = Boolean(matchName || matchCode || matchKeyword);
+    }
+
+    // 2. Role match
+    let matchRole = true;
+    if (roleFilter) {
+      matchRole = (cardRole === roleFilter);
+    }
+
+    // 3. Search query match
+    let matchSearch = true;
+    if (search) {
+      matchSearch = cardName.includes(search) || 
+                    cardEmpId.includes(search) || 
+                    cardEmail.includes(search) || 
+                    cardDept.includes(search) || 
+                    cardSubjects.includes(search);
+    }
+
+    if (matchDept && matchRole && matchSearch) {
+      card.style.display = '';
+      visibleCount++;
+    } else {
+      card.style.display = 'none';
+    }
+  });
+
+  const countBadge = document.getElementById('facultyShownCount');
+  if (countBadge) countBadge.textContent = visibleCount;
+
+  const noResults = document.getElementById('facultyNoResults');
+  if (noResults) {
+    noResults.style.display = (visibleCount === 0 && cards.length > 0) ? 'block' : 'none';
+  }
+}
+
+function resetFacultyDirectoryFilters() {
+  const searchInput = document.getElementById('facultySearchInput');
+  if (searchInput) searchInput.value = '';
+
+  const roleSelect = document.getElementById('facultyRoleSelect');
+  if (roleSelect) roleSelect.value = '';
+
+  setFacultyDeptPill('', document.querySelector('.fac-pill[data-dept=""]'), '');
+}
 </script>
 {% endblock %}
