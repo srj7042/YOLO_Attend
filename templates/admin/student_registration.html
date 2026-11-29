@@ -118,7 +118,7 @@
         </div>
 
         <!-- Branch / Department Dropdown Filter -->
-        <select id="pendingBranchFilter" class="fc" style="width: auto; padding: 7px 12px; font-size: 12px; cursor: pointer;" onchange="filterPendingTable()">
+        <select id="pendingBranchFilter" class="fc" style="width: auto; padding: 7px 12px; font-size: 12px; cursor: pointer;" onchange="onPendingBranchSelectChange(this.value)">
           <option value="">All Branches / Depts</option>
           {% for d in departments %}
           <option value="{{ d.code }}">{{ d.code }} - {{ d.name }}</option>
@@ -129,7 +129,7 @@
         <select id="pendingClassFilter" class="fc" style="width: auto; padding: 7px 12px; font-size: 12px; cursor: pointer;" onchange="filterPendingTable()">
           <option value="">All Class Divisions</option>
           {% for c in classes %}
-          <option value="{{ c.id }}">{{ c.full_name }}</option>
+          <option value="{{ c.id }}" data-dept-code="{{ (c.department.code if c.department else '')|upper }}">{{ c.full_name }}</option>
           {% endfor %}
         </select>
 
@@ -145,9 +145,9 @@
       <span style="font-size: 11.5px; font-weight: 700; color: var(--t2); text-transform: uppercase; margin-right: 4px;">
         <i class="fas fa-filter" style="color: var(--brand);"></i> Quick Filter:
       </span>
-      <button type="button" class="filter-pill active" onclick="setQuickBranchFilter('', this)">All</button>
+      <button type="button" class="filter-pill active" data-branch="" onclick="setQuickBranchFilter('', this)">All</button>
       {% for d in departments %}
-      <button type="button" class="filter-pill" onclick="setQuickBranchFilter('{{ d.code }}', this)">{{ d.code }}</button>
+      <button type="button" class="filter-pill" data-branch="{{ d.code }}" onclick="setQuickBranchFilter('{{ d.code }}', this)">{{ d.code }}</button>
       {% endfor %}
       <div style="margin-left: auto; font-size: 12px; font-weight: 600; color: var(--t2);">
         Showing <span id="pendingVisibleCount" style="color: var(--t0); font-weight: 800;">{{ pending_students|length }}</span> of {{ pending_students|length }}
@@ -172,7 +172,14 @@
         </thead>
         <tbody>
           {% for p in pending_students %}
-          <tr data-name="{{ p.name|lower }}" data-email="{{ p.email|lower }}" data-phone="{{ p.phone|lower if p.phone else '' }}" data-branch="{{ p.branch|upper }}" data-class-id="{{ p.class_id or '' }}">
+          <tr class="pending-row" 
+              data-name="{{ p.name|lower }}" 
+              data-email="{{ p.email|lower }}" 
+              data-phone="{{ p.phone|lower if p.phone else '' }}" 
+              data-branch="{{ p.branch|upper }}" 
+              data-dept-code="{{ (p.class_ref.department.code if p.class_ref and p.class_ref.department else p.branch)|upper }}"
+              data-dept-name="{{ (p.class_ref.department.name if p.class_ref and p.class_ref.department else '')|lower }}"
+              data-class-id="{{ p.class_id or '' }}">
             <td>{{ loop.index }}</td>
             <td style="font-weight: 600; color: var(--t0);">{{ p.name }}</td>
             <td>{{ p.email }}</td>
@@ -196,6 +203,14 @@
             </td>
           </tr>
           {% endfor %}
+          <tr id="pendingNoMatchRow" style="display: none;">
+            <td colspan="9" style="text-align: center; padding: 36px 16px; color: var(--t2);">
+              <i class="fas fa-filter-circle-xmark" style="font-size: 32px; opacity: 0.35; margin-bottom: 10px; display: block; color: var(--brand);"></i>
+              <div style="font-weight: 700; font-size: 15px; color: var(--t0); margin-bottom: 4px;">No applications match the selected filter</div>
+              <div style="font-size: 12.5px; margin-bottom: 12px;">Try selecting another branch or clearing the search query.</div>
+              <button type="button" class="btn bs btn-sm" onclick="resetPendingFilters()" style="font-weight: 700;">Reset Filters</button>
+            </td>
+          </tr>
         </tbody>
       </table>
     </div>
@@ -541,23 +556,114 @@
     if (targetTab) targetTab.classList.add('active');
   }
 
-  function filterPendingTable() {
-    const q = (document.getElementById('pendingSearch').value || '').trim().toLowerCase();
-    const branchFilter = (document.getElementById('pendingBranchFilter').value || '').trim().toUpperCase();
-    const classFilter = (document.getElementById('pendingClassFilter').value || '').trim();
+  let activeQuickBranch = '';
 
-    const rows = document.querySelectorAll('#pendingTable tbody tr');
+  function branchMatches(rowBranch, rowDeptCode, rowDeptName, filterCode) {
+    if (!filterCode) return true;
+    filterCode = (filterCode || '').toUpperCase().trim();
+    rowBranch = (rowBranch || '').toUpperCase().trim();
+    rowDeptCode = (rowDeptCode || '').toUpperCase().trim();
+    rowDeptName = (rowDeptName || '').toLowerCase().trim();
+
+    // Direct match with row branch or department code
+    if (rowBranch === filterCode || rowDeptCode === filterCode) {
+      return true;
+    }
+
+    // Specific branch distinctions (Crucial: Prevent AI matching AIML)
+    if (filterCode === 'AIML') {
+      return rowBranch === 'AIML' || rowBranch.includes('MACHINE') || rowDeptCode === 'AIML' || rowDeptName.includes('machine learning');
+    }
+    if (filterCode === 'AI') {
+      // Must NOT match AIML
+      if (rowBranch.includes('ML') || rowBranch.includes('MACHINE') || rowDeptName.includes('machine learning')) {
+        return false;
+      }
+      return rowBranch === 'AI' || rowDeptCode === 'AI' || rowDeptName === 'artificial intelligence';
+    }
+    if (filterCode === 'COE' || filterCode === 'COMP' || filterCode === 'CSE') {
+      return ['COE', 'COMP', 'COMPUTER', 'CSE'].includes(rowBranch) || ['COE', 'COMP', 'CSE'].includes(rowDeptCode) || rowDeptName.includes('computer');
+    }
+    if (filterCode === 'IT') {
+      return ['IT', 'INFORMATION TECHNOLOGY'].includes(rowBranch) || rowDeptCode === 'IT' || rowDeptName.includes('information');
+    }
+    if (filterCode === 'ENTC' || filterCode === 'ETC') {
+      return ['ENTC', 'ETC', 'EXTC'].includes(rowBranch) || rowDeptCode === 'ENTC' || rowDeptName.includes('telecommunication');
+    }
+
+    return rowBranch === filterCode || rowDeptCode === filterCode;
+  }
+
+  function syncClassDropdownWithBranch(branchCode) {
+    const classSelect = document.getElementById('pendingClassFilter');
+    if (!classSelect) return;
+    const options = classSelect.querySelectorAll('option');
+    options.forEach(opt => {
+      if (!opt.value) {
+        opt.style.display = '';
+        return;
+      }
+      const optDept = (opt.getAttribute('data-dept-code') || '').toUpperCase();
+      if (!branchCode || optDept === branchCode.toUpperCase()) {
+        opt.style.display = '';
+      } else {
+        opt.style.display = 'none';
+        if (opt.selected) {
+          classSelect.value = '';
+        }
+      }
+    });
+  }
+
+  function onPendingBranchSelectChange(branchCode) {
+    activeQuickBranch = branchCode || '';
+    // Sync quick pills
+    document.querySelectorAll('.filter-pill').forEach(pill => {
+      const pBranch = pill.getAttribute('data-branch') || '';
+      if (pBranch === activeQuickBranch) {
+        pill.classList.add('active');
+      } else {
+        pill.classList.remove('active');
+      }
+    });
+
+    syncClassDropdownWithBranch(activeQuickBranch);
+    filterPendingTable();
+  }
+
+  function setQuickBranchFilter(branchCode, btnElem) {
+    activeQuickBranch = branchCode || '';
+    document.querySelectorAll('.filter-pill').forEach(b => b.classList.remove('active'));
+    if (btnElem) btnElem.classList.add('active');
+
+    const branchSelect = document.getElementById('pendingBranchFilter');
+    if (branchSelect) {
+      branchSelect.value = branchCode || '';
+    }
+
+    syncClassDropdownWithBranch(activeQuickBranch);
+    filterPendingTable();
+  }
+
+  function filterPendingTable() {
+    const q = (document.getElementById('pendingSearch')?.value || '').trim().toLowerCase();
+    const branchFilter = (document.getElementById('pendingBranchFilter')?.value || activeQuickBranch || '').trim().toUpperCase();
+    const classFilter = (document.getElementById('pendingClassFilter')?.value || '').trim();
+
+    const rows = document.querySelectorAll('#pendingTable tbody tr.pending-row');
     let visibleCount = 0;
 
     rows.forEach(row => {
-      const name = row.getAttribute('data-name') || '';
-      const email = row.getAttribute('data-email') || '';
-      const phone = row.getAttribute('data-phone') || '';
-      const branch = (row.getAttribute('data-branch') || '').toUpperCase();
+      const name = (row.getAttribute('data-name') || '').toLowerCase();
+      const email = (row.getAttribute('data-email') || '').toLowerCase();
+      const phone = (row.getAttribute('data-phone') || '').toLowerCase();
+      const branch = row.getAttribute('data-branch') || '';
+      const deptCode = row.getAttribute('data-dept-code') || '';
+      const deptName = row.getAttribute('data-dept-name') || '';
       const classId = row.getAttribute('data-class-id') || '';
 
-      const matchesSearch = !q || name.includes(q) || email.includes(q) || phone.includes(q) || branch.toLowerCase().includes(q);
-      const matchesBranch = !branchFilter || branch === branchFilter || branch.includes(branchFilter);
+      const matchesSearch = !q || name.includes(q) || email.includes(q) || phone.includes(q) || branch.toLowerCase().includes(q) || deptCode.toLowerCase().includes(q);
+      const matchesBranch = branchMatches(branch, deptCode, deptName, branchFilter);
       const matchesClass = !classFilter || classId === classFilter;
 
       if (matchesSearch && matchesBranch && matchesClass) {
@@ -570,27 +676,30 @@
 
     const countElem = document.getElementById('pendingVisibleCount');
     if (countElem) countElem.innerText = visibleCount;
-  }
 
-  function setQuickBranchFilter(branchCode, btnElem) {
-    document.querySelectorAll('.filter-pill').forEach(b => b.classList.remove('active'));
-    if (btnElem) btnElem.classList.add('active');
-
-    const branchSelect = document.getElementById('pendingBranchFilter');
-    if (branchSelect) {
-      branchSelect.value = branchCode;
+    const noMatchRow = document.getElementById('pendingNoMatchRow');
+    if (noMatchRow) {
+      noMatchRow.style.display = (visibleCount === 0 && rows.length > 0) ? '' : 'none';
     }
-    filterPendingTable();
   }
 
   function resetPendingFilters() {
-    document.getElementById('pendingSearch').value = '';
-    document.getElementById('pendingBranchFilter').value = '';
-    document.getElementById('pendingClassFilter').value = '';
+    const searchInput = document.getElementById('pendingSearch');
+    if (searchInput) searchInput.value = '';
+
+    const branchSelect = document.getElementById('pendingBranchFilter');
+    if (branchSelect) branchSelect.value = '';
+
+    const classSelect = document.getElementById('pendingClassFilter');
+    if (classSelect) classSelect.value = '';
+
+    activeQuickBranch = '';
     document.querySelectorAll('.filter-pill').forEach((b, idx) => {
       if (idx === 0) b.classList.add('active');
       else b.classList.remove('active');
     });
+
+    syncClassDropdownWithBranch('');
     filterPendingTable();
   }
 

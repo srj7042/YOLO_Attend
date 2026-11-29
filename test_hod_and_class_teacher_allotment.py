@@ -29,7 +29,20 @@ class TestHodAndClassTeacherAllotment(unittest.TestCase):
     def tearDownClass(cls):
         """Dispose engine connection pool to prevent unclosed-database ResourceWarnings."""
         from extensions import db
+        from models import Department, Class, User, Subject, SubjectTeacherAssignment, ClassTeacherAssignment
         with cls.app.app_context():
+            dept = Department.query.filter_by(code='TEST_DEPT_ALLOT').first()
+            if dept:
+                classes = Class.query.filter_by(department_id=dept.id).all()
+                class_ids = [c.id for c in classes]
+                if class_ids:
+                    SubjectTeacherAssignment.query.filter(SubjectTeacherAssignment.class_id.in_(class_ids)).delete(synchronize_session=False)
+                    ClassTeacherAssignment.query.filter(ClassTeacherAssignment.class_id.in_(class_ids)).delete(synchronize_session=False)
+                    Subject.query.filter(Subject.class_id.in_(class_ids)).delete(synchronize_session=False)
+                Class.query.filter_by(department_id=dept.id).delete()
+                User.query.filter(User.username.in_(['test_teacher_allot_a', 'test_teacher_allot_b', 'test_teacher_allot_c', 'test_hod_allot'])).delete()
+                db.session.delete(dept)
+                db.session.commit()
             db.engine.dispose()
 
     def setUp(self):
