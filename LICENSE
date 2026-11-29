@@ -1,0 +1,83 @@
+PROPRIETARY LICENSE — ALL RIGHTS RESERVED
+
+Copyright (c) 2026 Suraj Jaiswal. All Rights Reserved.
+
+This repository, software, source code, documentation, architectures, algorithms,
+workflows, database schemas, and associated intellectual property (collectively,
+the "Software") are the proprietary and confidential property of the copyright
+holder, Suraj Jaiswal.
+
+===============================================================================
+1. PROPRIETARY NATURE AND RESTRICTIONS
+===============================================================================
+This Software is NOT open-source software and is NOT licensed under the MIT
+License, Apache License, GNU General Public License (GPL/AGPL), BSD License,
+or any other open-source, free-software, or copyleft licensing framework.
+
+No general, implied, public, or statutory license or permission is granted to
+any person or entity to inspect, clone, copy, download, reproduce, adapt, modify,
+create derivative works of, decompile, reverse engineer, disassemble, distribute,
+publicly display, publicly perform, sublicense, sell, rent, lease, host as a
+cloud or network service, or commercially exploit this Software, in whole or in
+part, in source code or compiled/binary form, without prior explicit written
+authorization signed directly by Suraj Jaiswal.
+
+===============================================================================
+2. AUTHORIZED USE ONLY
+===============================================================================
+Access to, execution of, and interaction with this Software is strictly permitted
+solely pursuant to a valid, explicit, written authorization or agreement executed
+by Suraj Jaiswal. Any access or usage outside the express scope, duration, and
+terms of such authorization is strictly prohibited and constitutes an infringement
+of copyright and intellectual property rights.
+
+===============================================================================
+3. COLLABORATION POLICY & CONTRIBUTIONS
+===============================================================================
+Participation, collaboration, feature development, bug fixing, or any form of
+contribution to this repository is permitted ONLY for individuals or organizations
+who have obtained prior explicit written authorization from Suraj Jaiswal.
+
+Any authorized collaboration is governed strictly by the following conditions:
+(a) The scope of collaboration is limited exclusively to the specific tasks,
+    modules, or features agreed upon in writing.
+(b) Permission to contribute does NOT grant or convey any ownership, title,
+    or copyright over the project, codebase, repository, or architecture.
+(c) The repository and entire software platform remain under the exclusive
+    ownership and proprietary control of Suraj Jaiswal.
+(d) For details on requesting authorization, refer to the CONTRIBUTING.md file.
+
+===============================================================================
+4. THIRD-PARTY COMPONENTS & OPEN-SOURCE ATTRIBUTIONS
+===============================================================================
+This Software interacts with or incorporates third-party open-source libraries,
+frameworks, runtimes, and pre-trained models (including, but not limited to,
+Flask, OpenCV, DeepFace, FaceNet, PyTorch, and Ultralytics YOLO).
+
+Each third-party component remains subject to the terms, conditions, disclaimers,
+and copyright notices of its respective original license. Nothing in this
+proprietary license is intended to alter, restrict, override, or claim ownership
+of any third-party intellectual property or rights granted under their respective
+licenses.
+
+===============================================================================
+5. DISCLAIMER OF WARRANTY & LIMITATION OF LIABILITY
+===============================================================================
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE, TITLE, ACCURACY, AND NON-INFRINGEMENT. IN NO EVENT
+SHALL THE COPYRIGHT OWNER BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, PUNITIVE, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, LOSS OF USE, DATA, REVENUE, PROFITS, OR BUSINESS INTERRUPTION)
+HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
+OF THE USE OF OR INABILITY TO USE THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+===============================================================================
+6. INQUIRIES & CONTACT
+===============================================================================
+For licensing inquiries, enterprise deployments, or contributor authorization:
+- Copyright Owner: Suraj Jaiswal
+- GitHub: @srj7042 (https://github.com/srj7042)
+- Repository: https://github.com/srj7042/YOLO_Attend

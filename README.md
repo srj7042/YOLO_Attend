@@ -8,7 +8,7 @@
 ![OpenCV](https://img.shields.io/badge/OpenCV-Restoration-brightgreen.svg)
 ![Version](https://img.shields.io/badge/Version-v4.6-blueviolet.svg)
 ![Owner](https://img.shields.io/badge/Owner-srj7042-blueviolet.svg)
-![License](https://img.shields.io/badge/License-MIT-purple.svg)
+![License](https://img.shields.io/badge/License-Proprietary-red.svg)
 
 **SmartAttend** is a full-stack, enterprise-grade AI attendance management platform designed for educational institutions. It automates classroom attendance by detecting and identifying faces in group classroom photographs using **YOLOv8** computer vision, **OpenCV image restoration**, and **DeepFace / FaceNet** biometric embeddings.
 
@@ -288,5 +288,18 @@ python test_accuracy.py path/to/classroom_photo.jpg
 ```
 ---
 
-## 📄 License
-This project is licensed under the **MIT License**
+## 📄 License & Proprietary Terms
+
+**Copyright © 2026 Suraj Jaiswal. All Rights Reserved.**
+
+This repository and project (`SmartAttend` / `YOLO_Attend`) are distributed under a **proprietary, All Rights Reserved** license. It is **not** an open-source project and is not licensed under the MIT License, Apache License, GPL, or any copyleft license.
+
+- **No Public Permission**: No general, implied, or public permission is granted to copy, download, clone, modify, distribute, sublicense, publish, or commercially exploit this software or any part thereof without prior explicit written permission from the copyright owner, **Suraj Jaiswal**.
+- **Authorized Collaboration Only**: Collaboration, code contributions, and development work are strictly permitted only for individually authorized contributors who have obtained prior explicit written authorization from Suraj Jaiswal, within the agreed-upon scope of permission.
+- **Contributor Guidelines**: To request authorization to contribute or collaborate, please review [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Full License**: For complete licensing terms, restrictions, and liability disclaimers, please see the [LICENSE](LICENSE) file.
+
+### 🧩 Third-Party Open-Source Attribution
+This software interfaces with and utilizes third-party open-source libraries, computer vision frameworks, and pre-trained deep learning models (such as OpenCV, DeepFace, FaceNet, PyTorch, Flask, and Ultralytics YOLO). Each third-party component remains subject to its original open-source license and copyright terms. This proprietary license applies to the custom source code and architectural implementation created by the copyright owner and does not supersede or override third-party open-source rights or licenses.
+
+For commercial licensing or collaboration authorization, please contact **Suraj Jaiswal** ([@srj7042](https://github.com/srj7042)).
