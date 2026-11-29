@@ -193,6 +193,9 @@
         <div class="fac-subj"><i class="fas fa-book" style="width:16px;color:var(--t2);text-align:center;"></i> {{ s.name }}</div>
         {% endfor %}
         <div class="fac-subj"><i class="fas fa-envelope" style="width:16px;color:var(--t2);text-align:center;"></i> {{ t.email or 'Not provided' }}</div>
+        <form action="{{ url_for('admin.remove_faculty', id=t.id) }}" method="POST" onsubmit="return confirm('Remove faculty status for {{ t.name }}? Account will be deactivated but data preserved.')">
+          <button type="submit" class="btn-card-del"><i class="fas fa-trash-can"></i></button>
+        </form>
       </div>
     </div>
     {% else %}
