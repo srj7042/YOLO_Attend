@@ -25,6 +25,31 @@
   .csv-preview-table { width: 100%; font-size: 12.5px; border-collapse: collapse; margin-top: 15px; }
   .csv-preview-table th { background: var(--bg2); padding: 8px 12px; }
   .csv-preview-table td { padding: 8px 12px; border-bottom: 1px solid var(--b0); }
+
+  .filter-pill {
+    padding: 5px 12px;
+    font-size: 11.5px;
+    font-weight: 700;
+    border-radius: 20px;
+    border: 1px solid var(--b0);
+    background: var(--bg1);
+    color: var(--t2);
+    cursor: pointer;
+    transition: all 0.15s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .filter-pill:hover {
+    border-color: var(--brand);
+    color: var(--t0);
+  }
+  .filter-pill.active {
+    background: var(--brand);
+    color: #fff;
+    border-color: var(--brand);
+    box-shadow: 0 2px 6px rgba(15,32,76,0.25);
+  }
 </style>
 
 <!-- Stat Header Cards -->
@@ -78,13 +103,54 @@
 <!-- TAB 1: PENDING STUDENTS -->
 <div id="tab-pending" class="tab-content {% if active_tab == 'pending' %}active{% endif %}">
   <div class="card fu fu2">
-    <div class="c-hd">
+    <div class="c-hd" style="flex-wrap: wrap; gap: 14px;">
       <div>
         <div class="c-title"><i class="fas fa-list-check" style="color: var(--gold); margin-right: 8px;"></i> Pending Applications Queue</div>
-        <div class="c-sub">Review applicant details ONE BY ONE to verify and generate official Registration & Roll Numbers.</div>
+        <div class="c-sub">Review applicant details ONE BY ONE to verify and generate official Registration &amp; Roll Numbers.</div>
       </div>
-      <div style="display: flex; gap: 10px;">
-        <input type="text" id="pendingSearch" class="fc" placeholder="Search applicant name or email..." style="width: 240px; padding: 6px 12px; font-size: 12px;" onkeyup="filterPendingTable()">
+      
+      <!-- Filter Toolbar -->
+      <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+        <!-- Search Input -->
+        <div style="position: relative;">
+          <input type="text" id="pendingSearch" class="fc" placeholder="Search name, email, phone..." style="width: 200px; padding: 7px 12px 7px 30px; font-size: 12px;" onkeyup="filterPendingTable()">
+          <i class="fas fa-search" style="position: absolute; left: 10px; top: 50%; transform: translateY(-50%); font-size: 11px; color: var(--t2);"></i>
+        </div>
+
+        <!-- Branch / Department Dropdown Filter -->
+        <select id="pendingBranchFilter" class="fc" style="width: auto; padding: 7px 12px; font-size: 12px; cursor: pointer;" onchange="filterPendingTable()">
+          <option value="">All Branches / Depts</option>
+          {% for d in departments %}
+          <option value="{{ d.code }}">{{ d.code }} - {{ d.name }}</option>
+          {% endfor %}
+        </select>
+
+        <!-- Target Class Division Filter -->
+        <select id="pendingClassFilter" class="fc" style="width: auto; padding: 7px 12px; font-size: 12px; cursor: pointer;" onchange="filterPendingTable()">
+          <option value="">All Class Divisions</option>
+          {% for c in classes %}
+          <option value="{{ c.id }}">{{ c.full_name }}</option>
+          {% endfor %}
+        </select>
+
+        <!-- Reset Button -->
+        <button type="button" class="btn bs btn-sm" onclick="resetPendingFilters()" title="Reset All Filters" style="display: inline-flex; align-items: center; gap: 5px;">
+          <i class="fas fa-filter-circle-xmark"></i> Reset
+        </button>
+      </div>
+    </div>
+
+    <!-- Quick Filter Pills Bar -->
+    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; padding: 10px 14px; background: var(--bg0); border-radius: 10px; border: 1px solid var(--b0);">
+      <span style="font-size: 11.5px; font-weight: 700; color: var(--t2); text-transform: uppercase; margin-right: 4px;">
+        <i class="fas fa-filter" style="color: var(--brand);"></i> Quick Filter:
+      </span>
+      <button type="button" class="filter-pill active" onclick="setQuickBranchFilter('', this)">All</button>
+      {% for d in departments %}
+      <button type="button" class="filter-pill" onclick="setQuickBranchFilter('{{ d.code }}', this)">{{ d.code }}</button>
+      {% endfor %}
+      <div style="margin-left: auto; font-size: 12px; font-weight: 600; color: var(--t2);">
+        Showing <span id="pendingVisibleCount" style="color: var(--t0); font-weight: 800;">{{ pending_students|length }}</span> of {{ pending_students|length }}
       </div>
     </div>
 
@@ -98,6 +164,7 @@
             <th>Email</th>
             <th>Phone</th>
             <th>Branch</th>
+            <th>Target Division</th>
             <th>Submitted On</th>
             <th>Status</th>
             <th style="text-align: right;">Action (One-by-One Review)</th>
@@ -105,14 +172,19 @@
         </thead>
         <tbody>
           {% for p in pending_students %}
-          <tr>
+          <tr data-name="{{ p.name|lower }}" data-email="{{ p.email|lower }}" data-phone="{{ p.phone|lower if p.phone else '' }}" data-branch="{{ p.branch|upper }}" data-class-id="{{ p.class_id or '' }}">
             <td>{{ loop.index }}</td>
             <td style="font-weight: 600; color: var(--t0);">{{ p.name }}</td>
             <td>{{ p.email }}</td>
             <td>{{ p.phone or 'N/A' }}</td>
             <td>
-              <span class="branch-pill {% if p.branch == 'AIML' %}branch-aiml{% elif p.branch == 'Computer' %}branch-computer{% else %}branch-it{% endif %}">
+              <span class="branch-pill {% if p.branch == 'AIML' %}branch-aiml{% elif p.branch == 'Computer' or p.branch == 'COE' %}branch-computer{% else %}branch-it{% endif %}">
                 {{ p.branch }}
+              </span>
+            </td>
+            <td>
+              <span style="font-size: 12px; color: var(--t1); font-weight: 600;">
+                {{ p.class_ref.full_name if p.class_ref else 'Unassigned' }}
               </span>
             </td>
             <td style="font-size: 12px; color: var(--t2);">{{ p.created_at.strftime('%d %b %Y, %H:%M') }}</td>
@@ -470,12 +542,56 @@
   }
 
   function filterPendingTable() {
-    const q = document.getElementById('pendingSearch').value.toLowerCase();
+    const q = (document.getElementById('pendingSearch').value || '').trim().toLowerCase();
+    const branchFilter = (document.getElementById('pendingBranchFilter').value || '').trim().toUpperCase();
+    const classFilter = (document.getElementById('pendingClassFilter').value || '').trim();
+
     const rows = document.querySelectorAll('#pendingTable tbody tr');
+    let visibleCount = 0;
+
     rows.forEach(row => {
-      const text = row.innerText.toLowerCase();
-      row.style.display = text.includes(q) ? '' : 'none';
+      const name = row.getAttribute('data-name') || '';
+      const email = row.getAttribute('data-email') || '';
+      const phone = row.getAttribute('data-phone') || '';
+      const branch = (row.getAttribute('data-branch') || '').toUpperCase();
+      const classId = row.getAttribute('data-class-id') || '';
+
+      const matchesSearch = !q || name.includes(q) || email.includes(q) || phone.includes(q) || branch.toLowerCase().includes(q);
+      const matchesBranch = !branchFilter || branch === branchFilter || branch.includes(branchFilter);
+      const matchesClass = !classFilter || classId === classFilter;
+
+      if (matchesSearch && matchesBranch && matchesClass) {
+        row.style.display = '';
+        visibleCount++;
+      } else {
+        row.style.display = 'none';
+      }
     });
+
+    const countElem = document.getElementById('pendingVisibleCount');
+    if (countElem) countElem.innerText = visibleCount;
+  }
+
+  function setQuickBranchFilter(branchCode, btnElem) {
+    document.querySelectorAll('.filter-pill').forEach(b => b.classList.remove('active'));
+    if (btnElem) btnElem.classList.add('active');
+
+    const branchSelect = document.getElementById('pendingBranchFilter');
+    if (branchSelect) {
+      branchSelect.value = branchCode;
+    }
+    filterPendingTable();
+  }
+
+  function resetPendingFilters() {
+    document.getElementById('pendingSearch').value = '';
+    document.getElementById('pendingBranchFilter').value = '';
+    document.getElementById('pendingClassFilter').value = '';
+    document.querySelectorAll('.filter-pill').forEach((b, idx) => {
+      if (idx === 0) b.classList.add('active');
+      else b.classList.remove('active');
+    });
+    filterPendingTable();
   }
 
   function filterVerifiedTable() {
