@@ -128,6 +128,76 @@ def dashboard():
         institute_name="GH Raisoni College of Engineering & Management"
     )
 
+@admin_bp.route('/api/attendance_trends')
+@login_required
+@admin_required
+def api_attendance_trends():
+    """Returns weekly and monthly attendance trend data optionally filtered by academic year (1=FY, 2=SY, 3=TY, 4=Final)."""
+    year_param = request.args.get('year', '').strip().lower()
+    year_map = {'1': 1, 'fy': 1, '2': 2, 'sy': 2, '3': 3, 'ty': 3, '4': 4, 'final': 4}
+    target_year = year_map.get(year_param)
+
+    today = date.today()
+    
+    # Filter student IDs by year if requested
+    stu_ids = None
+    if target_year is not None:
+        stu_query = Student.query.join(Class, Student.class_id == Class.id).filter(Class.year == target_year)
+        stu_ids = [s.id for s in stu_query.all()]
+
+    # Weekly data (past 7 days)
+    weekly = []
+    for i in range(7):
+        d = today - timedelta(days=6 - i)
+        q_pres = AttendanceRecord.query.filter_by(date=d, status='present')
+        q_abs = AttendanceRecord.query.filter_by(date=d, status='absent')
+        if target_year is not None:
+            if stu_ids:
+                q_pres = q_pres.filter(AttendanceRecord.student_id.in_(stu_ids))
+                q_abs = q_abs.filter(AttendanceRecord.student_id.in_(stu_ids))
+            else:
+                q_pres = q_pres.filter(AttendanceRecord.id == -1)
+                q_abs = q_abs.filter(AttendanceRecord.id == -1)
+        weekly.append({
+            'date': d.strftime('%a'),
+            'present': q_pres.count(),
+            'absent': q_abs.count()
+        })
+
+    # Monthly data (past 6 months)
+    months_data = []
+    for i in range(6, 0, -1):
+        month_start = today.replace(day=1) - timedelta(days=30 * (i - 1))
+        month_label = month_start.strftime('%b')
+        month_str = month_start.strftime('%Y-%m')
+
+        q_tot = AttendanceRecord.query.filter(db.func.strftime('%Y-%m', AttendanceRecord.date) == month_str)
+        q_pres = AttendanceRecord.query.filter(db.func.strftime('%Y-%m', AttendanceRecord.date) == month_str, AttendanceRecord.status == 'present')
+        if target_year is not None:
+            if stu_ids:
+                q_tot = q_tot.filter(AttendanceRecord.student_id.in_(stu_ids))
+                q_pres = q_pres.filter(AttendanceRecord.student_id.in_(stu_ids))
+            else:
+                q_tot = q_tot.filter(AttendanceRecord.id == -1)
+                q_pres = q_pres.filter(AttendanceRecord.id == -1)
+
+        total_m = q_tot.count()
+        present_m = q_pres.count()
+        avg = round(present_m / total_m * 100, 1) if total_m else 0
+        months_data.append({
+            'month': month_label,
+            'avg': avg,
+            'present': present_m,
+            'total': total_m
+        })
+
+    return jsonify({
+        'weekly': weekly,
+        'monthly': months_data,
+        'year': year_param,
+        'target_year': target_year
+    })
+
 @admin_bp.route('/classes', methods=['GET', 'POST'])
 @login_required
 @admin_required

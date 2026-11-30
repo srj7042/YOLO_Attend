@@ -528,11 +528,12 @@
         <div class="panel-sub">Aggregate student presence across departments</div>
       </div>
       <div class="control-group">
-        <select class="select-mini" id="yearSelect">
-          <option value="" disabled selected>Select Year</option>
-          <option value="fy">FY</option>
-          <option value="sy">SY</option>
-          <option value="ty">TY</option>
+        <select class="select-mini" id="yearSelect" onchange="handleYearChange()">
+          <option value="" selected>All Years</option>
+          <option value="fy">FY (First Year)</option>
+          <option value="sy">SY (Second Year)</option>
+          <option value="ty">TY (Third Year)</option>
+          <option value="final">Final Year</option>
         </select>
         <select class="select-mini" id="timeSelect" onchange="updateChartData()">
           <option value="weekly">Past Week</option>
@@ -873,15 +874,15 @@
 
 {% block scripts %}
 <script>
-const weeklyRaw = {{ weekly|safe }};
-const monthlyRaw = {{ monthly|safe }};
+let currentWeekly = {{ weekly|safe }};
+let currentMonthly = {{ monthly|safe }};
 
-const wLabels = weeklyRaw.map(d => d.date);
-const mLabels = monthlyRaw.map(d => d.month);
+let wLabels = currentWeekly.map(d => d.date);
+let mLabels = currentMonthly.map(d => d.month);
 
-const wPresent = weeklyRaw.map(d => d.present);
-const wAbsent  = weeklyRaw.map(d => d.absent);
-const mAvg     = monthlyRaw.map(d => d.avg);
+let wPresent = currentWeekly.map(d => d.present);
+let wAbsent  = currentWeekly.map(d => d.absent);
+let mAvg     = currentMonthly.map(d => d.avg);
 
 let trendChart;
 
@@ -941,19 +942,47 @@ function initChart() {
   });
 }
 
+async function handleYearChange() {
+  const yearVal = document.getElementById('yearSelect').value;
+  try {
+    const res = await fetch(`/admin/api/attendance_trends?year=${encodeURIComponent(yearVal)}`);
+    if (!res.ok) throw new Error('Network error');
+    const data = await res.json();
+    
+    currentWeekly = data.weekly || [];
+    currentMonthly = data.monthly || [];
+    
+    wLabels = currentWeekly.map(d => d.date);
+    mLabels = currentMonthly.map(d => d.month);
+    
+    wPresent = currentWeekly.map(d => d.present);
+    wAbsent  = currentWeekly.map(d => d.absent);
+    mAvg     = currentMonthly.map(d => d.avg);
+    
+    updateChartData();
+  } catch (err) {
+    console.error('Failed to update trend data for year:', err);
+  }
+}
+
 function updateChartData() {
+  if (!trendChart) return;
   const selector = document.getElementById('timeSelect').value;
   if(selector === 'monthly') {
     trendChart.data.labels = mLabels;
     trendChart.data.datasets[0].data = mAvg;
     trendChart.data.datasets[0].label = 'Avg Attendance %';
-    trendChart.data.datasets[1].data = [];
+    if (trendChart.data.datasets.length > 1) {
+      trendChart.data.datasets[1].data = [];
+    }
   } else {
     trendChart.data.labels = wLabels;
     trendChart.data.datasets[0].data = wPresent;
     trendChart.data.datasets[0].label = 'Present';
-    trendChart.data.datasets[1].data = wAbsent;
-    trendChart.data.datasets[1].label = 'Absent';
+    if (trendChart.data.datasets.length > 1) {
+      trendChart.data.datasets[1].data = wAbsent;
+      trendChart.data.datasets[1].label = 'Absent';
+    }
   }
   trendChart.update();
 }
