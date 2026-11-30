@@ -867,37 +867,116 @@ def upload_photo(student_id):
 @admin_required
 def analytics():
     from sqlalchemy import func
-    classes = Class.query.all()
+    
+    # Filter parameters
+    department_id = request.args.get('department_id', type=int)
     class_id = request.args.get('class_id', type=int)
+    date_from_str = request.args.get('date_from', '').strip()
+    date_to_str = request.args.get('date_to', '').strip()
+    status_filter = request.args.get('status', '').strip().lower()
 
-    # Overall stats
-    total_records = AttendanceRecord.query.count()
-    present_count = AttendanceRecord.query.filter_by(status='present').count()
+    date_from = None
+    date_to = None
+    if date_from_str:
+        try:
+            date_from = datetime.strptime(date_from_str, '%Y-%m-%d').date()
+        except ValueError:
+            pass
+    if date_to_str:
+        try:
+            date_to = datetime.strptime(date_to_str, '%Y-%m-%d').date()
+        except ValueError:
+            pass
+
+    departments = Department.query.order_by(Department.name.asc()).all()
+    
+    # Class query filtered by department if selected
+    classes_query = Class.query
+    if department_id:
+        classes_query = classes_query.filter_by(department_id=department_id)
+    all_classes = Class.query.order_by(Class.name.asc(), Class.section.asc()).all()
+    filtered_classes = classes_query.order_by(Class.name.asc(), Class.section.asc()).all()
+    
+    if class_id:
+        target_classes = [c for c in filtered_classes if c.id == class_id]
+        if not target_classes:
+            target_classes = Class.query.filter_by(id=class_id).all()
+    else:
+        target_classes = filtered_classes
+
+    # Build attendance base filters
+    att_filters = []
+    if date_from:
+        att_filters.append(AttendanceRecord.date >= date_from)
+    if date_to:
+        att_filters.append(AttendanceRecord.date <= date_to)
+    if status_filter in ('present', 'absent'):
+        att_filters.append(AttendanceRecord.status == status_filter)
+
+    # Department filter on attendance records (through student's department_id or class department_id)
+    if department_id:
+        dept_student_ids = [s.id for s in Student.query.filter(
+            or_(
+                Student.department_id == department_id,
+                Student.class_ref.has(Class.department_id == department_id)
+            )
+        ).all()]
+        if class_id:
+            cls_obj = Class.query.get(class_id)
+            if cls_obj:
+                cls_student_ids = [s.id for s in cls_obj.students]
+                scoped_student_ids = list(set(dept_student_ids).intersection(cls_student_ids))
+            else:
+                scoped_student_ids = dept_student_ids
+        else:
+            scoped_student_ids = dept_student_ids
+        att_filters.append(AttendanceRecord.student_id.in_(scoped_student_ids) if scoped_student_ids else AttendanceRecord.id == -1)
+    elif class_id:
+        cls_obj = Class.query.get(class_id)
+        if cls_obj:
+            cls_student_ids = [s.id for s in cls_obj.students]
+            att_filters.append(AttendanceRecord.student_id.in_(cls_student_ids) if cls_student_ids else AttendanceRecord.id == -1)
+
+    # Overall stats with active filters
+    total_records = AttendanceRecord.query.filter(*att_filters).count()
+    present_count = AttendanceRecord.query.filter(*att_filters, AttendanceRecord.status == 'present').count()
     overall_pct = round(present_count / total_records * 100, 1) if total_records else 0
 
     # Per-class breakdown
     class_stats = []
-    for cls in classes:
+    colors = ["var(--brand)", "var(--accent)", "#D6C3EB", "#2DA84F", "#FF9800", "#9C27B0"]
+    for cls in target_classes:
         student_ids = [s.id for s in cls.students]
         if not student_ids:
             continue
-        total = AttendanceRecord.query.filter(AttendanceRecord.student_id.in_(student_ids)).count()
-        present = AttendanceRecord.query.filter(AttendanceRecord.student_id.in_(student_ids), AttendanceRecord.status=='present').count()
+        
+        cls_att_filters = [AttendanceRecord.student_id.in_(student_ids)]
+        if date_from:
+            cls_att_filters.append(AttendanceRecord.date >= date_from)
+        if date_to:
+            cls_att_filters.append(AttendanceRecord.date <= date_to)
+        if status_filter in ('present', 'absent'):
+            cls_att_filters.append(AttendanceRecord.status == status_filter)
+
+        total = AttendanceRecord.query.filter(*cls_att_filters).count()
+        present = AttendanceRecord.query.filter(*cls_att_filters, AttendanceRecord.status == 'present').count()
         
         subjects_data = []
-        colors = ["var(--brand)", "var(--accent)", "#D6C3EB", "#2DA84F", "#FF9800", "#9C27B0"]
         c_idx = 0
         for subj in cls.subjects:
-            s_tot = AttendanceRecord.query.filter(AttendanceRecord.subject_id==subj.id, AttendanceRecord.student_id.in_(student_ids)).count()
-            s_pres = AttendanceRecord.query.filter(AttendanceRecord.subject_id==subj.id, AttendanceRecord.student_id.in_(student_ids), AttendanceRecord.status=='present').count()
+            s_filters = cls_att_filters + [AttendanceRecord.subject_id == subj.id]
+            s_tot = AttendanceRecord.query.filter(*s_filters).count()
+            s_pres = AttendanceRecord.query.filter(*s_filters, AttendanceRecord.status == 'present').count()
             if s_tot > 0:
-                s_pct = round((s_pres/s_tot)*100, 1)
+                s_pct = round((s_pres / s_tot) * 100, 1)
                 subjects_data.append({'name': subj.name, 'val': s_pct, 'color': colors[c_idx % len(colors)], 'weight': f"{s_tot} sessions"})
                 c_idx += 1
 
-        overall_cls_pct = round(present/total*100,1) if total else 0
+        overall_cls_pct = round(present / total * 100, 1) if total else 0
         class_stats.append({
-            'name': cls.full_name, 'total': total, 'present': present,
+            'name': cls.full_name,
+            'total': total,
+            'present': present,
             'pct': overall_cls_pct,
             'overall': f"{overall_cls_pct}%",
             'subjects': subjects_data
@@ -905,14 +984,32 @@ def analytics():
 
     # Faculty stats
     faculty_stats = []
-    teachers = User.query.filter_by(role='teacher', is_active_account=True).all()
+    teachers_query = User.query.filter_by(role='teacher', is_active_account=True)
+    if department_id:
+        sel_dept = Department.query.get(department_id)
+        if sel_dept:
+            teachers_query = teachers_query.filter(
+                or_(
+                    User.department == sel_dept.name,
+                    User.department == sel_dept.code
+                )
+            )
+    teachers = teachers_query.all()
     for t in teachers:
         subj_ids = [s.id for s in t.subjects]
         if not subj_ids:
             continue
-        tot_m = AttendanceRecord.query.filter(AttendanceRecord.subject_id.in_(subj_ids)).count()
+        fac_att_filters = [AttendanceRecord.subject_id.in_(subj_ids)]
+        if date_from:
+            fac_att_filters.append(AttendanceRecord.date >= date_from)
+        if date_to:
+            fac_att_filters.append(AttendanceRecord.date <= date_to)
+        if status_filter in ('present', 'absent'):
+            fac_att_filters.append(AttendanceRecord.status == status_filter)
+        
+        tot_m = AttendanceRecord.query.filter(*fac_att_filters).count()
         if tot_m > 0:
-            pres_m = AttendanceRecord.query.filter(AttendanceRecord.subject_id.in_(subj_ids), AttendanceRecord.status=='present').count()
+            pres_m = AttendanceRecord.query.filter(*fac_att_filters, AttendanceRecord.status == 'present').count()
             score = round(pres_m / tot_m * 100, 1)
             faculty_stats.append({
                 'name': t.name,
@@ -925,9 +1022,20 @@ def analytics():
     # Sort faculty by score descending
     faculty_stats.sort(key=lambda x: x['score'], reverse=True)
 
-    return render_template('admin/analytics.html', class_stats=json.dumps(class_stats),
-                           overall_pct=overall_pct, total_records=total_records, present_count=present_count,
-                           classes=classes, faculty_stats=faculty_stats)
+    return render_template('admin/analytics.html',
+                           class_stats=json.dumps(class_stats),
+                           overall_pct=overall_pct,
+                           total_records=total_records,
+                           present_count=present_count,
+                           departments=departments,
+                           classes=all_classes,
+                           filtered_classes=filtered_classes,
+                           selected_department_id=department_id,
+                           selected_class_id=class_id,
+                           date_from=date_from_str,
+                           date_to=date_to_str,
+                           selected_status=status_filter,
+                           faculty_stats=faculty_stats)
 
 @admin_bp.route('/staff_log', methods=['GET', 'POST'])
 @login_required

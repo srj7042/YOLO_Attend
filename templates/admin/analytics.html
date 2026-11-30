@@ -19,18 +19,24 @@
   }
   
   /* Filters Bar */
+  .analytics-filter-card {
+    background: var(--bg1);
+    border: 1px solid var(--b0);
+    border-radius: 16px;
+    padding: 20px 24px;
+    margin-bottom: 28px;
+    box-shadow: 0 4px 15px rgba(0,0,0,0.03);
+  }
   .filters-bar {
-    display: flex;
-    align-items: center;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
     gap: 16px;
-    background: transparent;
-    margin-bottom: 30px;
+    align-items: flex-end;
   }
   .filter-group {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    flex: 1;
+    gap: 6px;
   }
   .filter-label {
     font-size: 11px;
@@ -38,39 +44,68 @@
     color: var(--text-main);
     text-transform: uppercase;
     letter-spacing: 0.5px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
   }
-  .filter-select {
+  .filter-select, .filter-input {
     width: 100%;
-    padding: 14px 16px;
-    border-radius: 12px;
+    padding: 10px 14px;
+    border-radius: 10px;
     border: 1px solid var(--b0);
-    background: var(--bg1);
+    background: var(--bg2);
     color: var(--t0);
     font-family: var(--font-body);
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 500;
-    appearance: none;
-    background-image: url("data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%22//www.w3.org/2000/svg%22%20width%3D%22292.4%22%20height%3D%22292.4%22%3E%3Cpath%20fill%3D%22%238A7A9A%22%20d%3D%22M287%2069.4a17.6%2017.6%200%200%200-13-5.4H18.4c-5%200-9.3%201.8-12.9%205.4A17.6%2017.6%200%200%200%200%2082.2c0%205%201.8%209.3%205.4%2012.9l128%20127.9c3.6%203.6%207.8%205.4%2012.8%205.4s9.2-1.8%2012.8-5.4L287%2095c3.5-3.5%205.4-7.8%205.4-12.8%200-5-1.9-9.2-5.5-12.8z%22/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: right 16px top 50%;
-    background-size: 10px auto;
+    transition: border-color 0.2s;
+  }
+  .filter-select:focus, .filter-input:focus {
+    outline: none;
+    border-color: var(--primary);
   }
 
   .btn-apply {
     background: var(--primary);
     color: #fff;
-    border-radius: 12px;
-    font-size: 14px;
+    border-radius: 10px;
+    font-size: 13px;
     font-weight: 600;
     font-family: var(--font-body);
     border: none;
-    padding: 14px 24px;
+    padding: 10px 18px;
     cursor: pointer;
-    box-shadow: 0 4px 14px rgba(91,45,142,0.3);
-    margin-top:22px; 
-    display: flex;
+    box-shadow: 0 3px 10px rgba(91,45,142,0.25);
+    display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 8px;
+    height: 40px;
+    transition: transform 0.15s, opacity 0.15s;
+  }
+  .btn-apply:hover {
+    opacity: 0.92;
+    transform: translateY(-1px);
+  }
+  .btn-reset {
+    background: var(--bg2);
+    color: var(--t1);
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    font-family: var(--font-body);
+    border: 1px solid var(--b0);
+    padding: 10px 16px;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 40px;
+    transition: background 0.15s;
+  }
+  .btn-reset:hover {
+    background: var(--b0);
   }
 
   /* Panel Generic */
@@ -185,6 +220,90 @@
 {% block content %}
 <div class="dash-hero fu">
   <div class="institute-name">Analytics & Performance Rankings</div>
+</div>
+
+<!-- Filters Bar Card -->
+<div class="analytics-filter-card fu fu1">
+  <form method="GET" action="{{ url_for('admin.analytics') }}">
+    <div class="filters-bar">
+      <!-- Department Filter -->
+      <div class="filter-group">
+        <label class="filter-label"><i class="fas fa-building" style="color:var(--primary);"></i> Department</label>
+        <select name="department_id" class="filter-select" onchange="this.form.submit()">
+          <option value="">All Departments</option>
+          {% for d in departments %}
+          <option value="{{ d.id }}" {% if selected_department_id == d.id %}selected{% endif %}>{{ d.code }} - {{ d.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <!-- Class / Division Filter -->
+      <div class="filter-group">
+        <label class="filter-label"><i class="fas fa-chalkboard" style="color:var(--primary);"></i> Class Division</label>
+        <select name="class_id" class="filter-select">
+          <option value="">All Classes</option>
+          {% for c in filtered_classes %}
+          <option value="{{ c.id }}" {% if selected_class_id == c.id %}selected{% endif %}>{{ c.full_name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <!-- Date From -->
+      <div class="filter-group">
+        <label class="filter-label"><i class="fas fa-calendar-alt" style="color:var(--primary);"></i> From Date</label>
+        <input type="date" name="date_from" value="{{ date_from or '' }}" class="filter-input">
+      </div>
+
+      <!-- Date To -->
+      <div class="filter-group">
+        <label class="filter-label"><i class="fas fa-calendar-check" style="color:var(--primary);"></i> To Date</label>
+        <input type="date" name="date_to" value="{{ date_to or '' }}" class="filter-input">
+      </div>
+
+      <!-- Status Filter -->
+      <div class="filter-group">
+        <label class="filter-label"><i class="fas fa-user-check" style="color:var(--primary);"></i> Status</label>
+        <select name="status" class="filter-select">
+          <option value="">All Status</option>
+          <option value="present" {% if selected_status == 'present' %}selected{% endif %}>Present Only</option>
+          <option value="absent" {% if selected_status == 'absent' %}selected{% endif %}>Absent Only</option>
+        </select>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="filter-group" style="flex-direction:row; gap:8px;">
+        <button type="submit" class="btn-apply" id="applyAnalyticsFilterBtn">
+          <i class="fas fa-filter"></i> Apply Filter
+        </button>
+        {% if selected_department_id or selected_class_id or date_from or date_to or selected_status %}
+        <a href="{{ url_for('admin.analytics') }}" class="btn-reset" title="Reset Filters">
+          <i class="fas fa-rotate-left"></i> Reset
+        </a>
+        {% endif %}
+      </div>
+    </div>
+  </form>
+</div>
+
+<!-- KPI Summary Highlights -->
+<div class="fu fu1" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:16px; margin-bottom: 28px;">
+  <div class="panel" style="margin-bottom:0; padding:18px 20px;">
+    <div style="font-size:11px; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.5px;">Filtered Total Records</div>
+    <div style="font-size:26px; font-weight:800; color:var(--primary); margin-top:4px;">{{ total_records }}</div>
+    <div style="font-size:12px; color:var(--t2); margin-top:2px;">Attendance instances recorded</div>
+  </div>
+  <div class="panel" style="margin-bottom:0; padding:18px 20px;">
+    <div style="font-size:11px; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.5px;">Present Count</div>
+    <div style="font-size:26px; font-weight:800; color:#2DA84F; margin-top:4px;">{{ present_count }}</div>
+    <div style="font-size:12px; color:var(--t2); margin-top:2px;">Present status marked</div>
+  </div>
+  <div class="panel" style="margin-bottom:0; padding:18px 20px;">
+    <div style="font-size:11px; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.5px;">Average Attendance</div>
+    <div style="font-size:26px; font-weight:800; color:{% if overall_pct >= 75 %}#2DA84F{% elif overall_pct >= 50 %}#E67E22{% else %}var(--red){% endif %}; margin-top:4px;">
+      {{ overall_pct }}%
+    </div>
+    <div style="font-size:12px; color:var(--t2); margin-top:2px;">Calculated across active filter</div>
+  </div>
 </div>
 
 <div class="panel fu fu2">
