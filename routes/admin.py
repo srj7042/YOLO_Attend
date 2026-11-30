@@ -268,10 +268,49 @@ def remove_faculty(id):
         flash(f'Error deleting faculty {user.name}: {str(e)}', 'error')
     return redirect(url_for('admin.staff_log'))
 
-@admin_bp.route('/settings')
+@admin_bp.route('/settings', methods=['GET', 'POST'])
 @login_required
 @admin_required
 def settings():
+    if request.method == 'POST':
+        action = request.form.get('action')
+        if action == 'change_password':
+            current_pw = request.form.get('current_password', '')
+            new_pw = request.form.get('new_password', '')
+            confirm_pw = request.form.get('confirm_password', '')
+
+            if not current_user.check_password(current_pw):
+                flash('Incorrect current password.', 'error')
+                return redirect(url_for('admin.settings'))
+
+            if len(new_pw) < 6:
+                flash('New password must be at least 6 characters long.', 'error')
+                return redirect(url_for('admin.settings'))
+
+            if new_pw != confirm_pw:
+                flash('New password and confirmation do not match.', 'error')
+                return redirect(url_for('admin.settings'))
+
+            current_user.set_password(new_pw)
+            db.session.commit()
+            flash('Admin password updated successfully.', 'success')
+            return redirect(url_for('admin.settings'))
+
+        elif action == 'clear_logs':
+            AuditLog.query.delete()
+            db.session.commit()
+            flash('System audit logs cleared successfully.', 'success')
+            return redirect(url_for('admin.settings'))
+
+    if request.args.get('action') == 'backup':
+        db_path = os.path.join(Config.BASE_DIR, 'instance', 'smartattend.db')
+        if not os.path.exists(db_path):
+            db_path = os.path.join(Config.BASE_DIR, 'smartattend.db')
+        if os.path.exists(db_path):
+            return send_file(db_path, as_attachment=True, download_name=f'smartattend_backup_{datetime.now().strftime("%Y%m%d_%H%M%S")}.db')
+        flash('Database file not found for backup.', 'error')
+        return redirect(url_for('admin.settings'))
+
     return render_template('admin/settings.html')
 
 @admin_bp.route('/approvals', methods=['GET', 'POST'])

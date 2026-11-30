@@ -3,25 +3,27 @@
 
 {% block head %}
 <style>
-  .settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 24px; margin-top: 32px; }
-  .settings-card { background: var(--bg1); border-radius: 20px; padding: 24px; border: 1px solid var(--b0); box-shadow: 0 4px 15px rgba(0,0,0,0.03); }
+  .settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 24px; margin-top: 24px; }
+  .settings-card { background: var(--bg1); border-radius: 20px; padding: 24px; border: 1px solid var(--b0); box-shadow: 0 4px 15px rgba(0,0,0,0.03); display: flex; flex-direction: column; }
   .s-title { font-family: var(--font-heading); font-size: 18px; font-weight: 700; color: var(--brand); margin-bottom: 8px; display: flex; align-items: center; gap: 10px; }
   .s-desc { font-size: 13px; color: var(--t2); margin-bottom: 20px; line-height: 1.5; }
   
-  .s-item { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--bg0); }
+  .s-item { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--bg0); gap: 12px; }
   .s-item:last-child { border-bottom: none; }
   .s-label { font-size: 14px; font-weight: 600; color: var(--t1); }
   
   /* Toggle Switch */
-  .switch { position: relative; display: inline-block; width: 44px; height: 24px; }
+  .switch { position: relative; display: inline-block; width: 44px; height: 24px; flex-shrink: 0; }
   .switch input { opacity: 0; width: 0; height: 0; }
   .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #ccc; transition: .4s; border-radius: 24px; }
   .slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px; background-color: white; transition: .4s; border-radius: 50%; }
   input:checked + .slider { background-color: var(--brand); }
   input:checked + .slider:before { transform: translateX(20px); }
 
-  .btn-settings { background: var(--bg0); border: 1px solid var(--b0); color: var(--t1); padding: 8px 16px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer; transition: 0.2s; }
+  .btn-settings { background: var(--bg0); border: 1px solid var(--b0); color: var(--t1); padding: 8px 16px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer; transition: 0.2s; white-space: nowrap; }
   .btn-settings:hover { border-color: var(--brand); color: var(--brand); }
+  .btn-settings-brand { background: var(--brand); color: #fff; border: 1px solid var(--brand); }
+  .btn-settings-brand:hover { opacity: 0.92; color: #fff; }
 </style>
 {% endblock %}
 
@@ -29,10 +31,93 @@
 <div class="fu">
   <span style="font-size:12px; font-weight:800; color:var(--brand); display:block; margin-bottom:4px; letter-spacing:1px; text-transform:uppercase;">Administration</span>
   <h2 style="font-family: var(--font-heading); font-size: 28px; font-weight: 800; color: var(--brand);">System Settings</h2>
-  <p class="text-sub">Manage platform preferences, security, and maintenance tasks.</p>
+  <p class="text-sub">Manage platform preferences, security, administrator credentials, and maintenance tasks.</p>
 </div>
 
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% if messages %}
+    <div style="margin-top: 16px;">
+      {% for cat, msg in messages %}
+      <div class="al {% if cat == 'success' %}al-ok{% else %}al-err{% endif %}" style="margin-bottom: 12px;">
+        <i class="fas {% if cat == 'success' %}fa-check-circle{% else %}fa-circle-exclamation{% endif %}"></i> {{ msg }}
+      </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+{% endwith %}
+
 <div class="settings-grid fu fu2">
+  <!-- Admin Account & Password Security -->
+  <div class="settings-card">
+    <div class="s-title"><i class="fas fa-user-shield"></i> Admin Account & Security</div>
+    <div class="s-desc">Manage credentials, password resets, and account security for the Administrator.</div>
+
+    <div class="s-item">
+      <div>
+        <span class="s-label">Logged In Admin</span>
+        <div style="font-size:12px; color:var(--t2); margin-top:2px;">{{ current_user.name }} (<code>{{ current_user.username }}</code>)</div>
+      </div>
+      <span class="badge" style="background:rgba(15,32,76,0.1); color:var(--brand); font-weight:800; font-size:10px; padding:4px 8px; border-radius:6px;">MASTER ADMIN</span>
+    </div>
+
+    <div class="s-item">
+      <div>
+        <span class="s-label">Registered Email</span>
+        <div style="font-size:12px; color:var(--t2); margin-top:2px;">{{ current_user.email or 'Not configured' }}</div>
+      </div>
+      <span style="font-size:11px; color:var(--green); font-weight:700;"><i class="fas fa-circle-check"></i> Active</span>
+    </div>
+
+    <div class="s-item">
+      <div>
+        <span class="s-label">Forgot Password</span>
+        <div style="font-size:11.5px; color:var(--t2); margin-top:2px;">Reset forgotten password using verified email verification.</div>
+      </div>
+      <a href="{{ url_for('auth.forgot_password') }}" class="btn-settings btn-settings-brand" id="btnAdminForgotPassword" style="text-decoration:none; display:inline-flex; align-items:center; gap:6px;">
+        <i class="fas fa-key"></i> Forgot Password
+      </a>
+    </div>
+
+    <div class="s-item">
+      <div>
+        <span class="s-label">Change Password</span>
+        <div style="font-size:11.5px; color:var(--t2); margin-top:2px;">Update current admin password directly with new password.</div>
+      </div>
+      <button type="button" class="btn-settings" onclick="openModal('modal-change-password')" style="display:inline-flex; align-items:center; gap:6px;">
+        <i class="fas fa-lock"></i> Change Password
+      </button>
+    </div>
+  </div>
+
+  <!-- Security & Maintenance -->
+  <div class="settings-card">
+    <div class="s-title"><i class="fas fa-shield-halved"></i> Security & Maintenance</div>
+    <div class="s-desc">System-wide actions for database backup, logs, and account recovery.</div>
+
+    <div class="s-item">
+      <div>
+        <span class="s-label">Password Recovery</span>
+        <div style="font-size:11.5px; color:var(--t2); margin-top:2px;">Quick link to the institutional password reset portal.</div>
+      </div>
+      <a href="{{ url_for('auth.forgot_password') }}" class="btn-settings" style="text-decoration:none; display:inline-flex; align-items:center; gap:6px;">
+        <i class="fas fa-unlock-keyhole"></i> Forgot Password
+      </a>
+    </div>
+
+    <div class="s-item">
+      <span class="s-label">Clear System Logs</span>
+      <form action="{{ url_for('admin.settings') }}" method="POST" style="margin:0;"><input type="hidden" name="action" value="clear_logs"><button type="submit" class="btn-settings" onclick="return confirm('Clear all system audit logs?')">Execute</button></form>
+    </div>
+    <div class="s-item">
+      <span class="s-label">Backup Database</span>
+      <a href="{{ url_for('admin.settings') }}?action=backup" class="btn-settings" style="text-decoration:none; display:inline-flex; align-items:center; gap:6px;"><i class="fas fa-database"></i> Download .db</a>
+    </div>
+    <div class="s-item">
+      <span class="s-label">Maintenance Mode</span>
+      <span style="font-size:11px; color:var(--t2); font-weight:600;">Coming Soon</span>
+    </div>
+  </div>
+
   <!-- General Settings -->
   <div class="settings-card">
     <div class="s-title"><i class="fas fa-sliders"></i> General Preferences</div>
@@ -58,25 +143,6 @@
     </div>
   </div>
 
-  <!-- Security & Maintenance -->
-  <div class="settings-card">
-    <div class="s-title"><i class="fas fa-shield-halved"></i> Security & Maintenance</div>
-    <div class="s-desc">System-wide actions for database and account security.</div>
-    
-    <div class="s-item">
-      <span class="s-label">Clear System Logs</span>
-      <form action="{{ url_for('admin.settings') }}" method="POST" style="margin:0;"><input type="hidden" name="action" value="clear_logs"><button type="submit" class="btn-settings" onclick="return confirm('Clear all system logs?')">Execute</button></form>
-    </div>
-    <div class="s-item">
-      <span class="s-label">Backup Database</span>
-      <a href="{{ url_for('admin.settings') }}?action=backup" class="btn-settings" style="text-decoration:none;">Download .db</a>
-    </div>
-    <div class="s-item">
-      <span class="s-label">Maintenance Mode</span>
-      <span style="font-size:11px; color:var(--t2); font-weight:600;">Coming Soon</span>
-    </div>
-  </div>
-
   <!-- AI & Face Recognition -->
   <div class="settings-card">
     <div class="s-title"><i class="fas fa-brain"></i> AI Engine Config</div>
@@ -94,6 +160,42 @@
       <span class="s-label">Auto-Cleanup Photos</span>
       <span style="font-size:11px; color:var(--t2); font-weight:600;">Auto-managed</span>
     </div>
+  </div>
+</div>
+
+<!-- Modal: Change Admin Password -->
+<div class="mbg" id="modal-change-password">
+  <div class="modal" style="border-radius:18px; max-width:440px;">
+    <div class="m-title" style="font-family:var(--font-heading)">
+      Change Admin Password 
+      <button onclick="closeModal('modal-change-password')" class="bico" style="width:28px;height:28px;font-size:11px"><i class="fas fa-xmark"></i></button>
+    </div>
+    <form action="{{ url_for('admin.settings') }}" method="POST">
+      <input type="hidden" name="action" value="change_password">
+      <div class="fg">
+        <label class="fl">Current Password <span style="color:var(--red);">*</span></label>
+        <input type="password" name="current_password" class="fc" placeholder="Enter current admin password" required>
+      </div>
+      <div class="fg">
+        <label class="fl">New Password <span style="color:var(--red);">*</span></label>
+        <input type="password" name="new_password" class="fc" placeholder="Minimum 6 characters" required>
+      </div>
+      <div class="fg">
+        <label class="fl">Confirm New Password <span style="color:var(--red);">*</span></label>
+        <input type="password" name="confirm_password" class="fc" placeholder="Re-enter new password" required>
+      </div>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+        <span style="font-size:12px; color:var(--t2);">Forgot current password?</span>
+        <a href="{{ url_for('auth.forgot_password') }}" style="font-size:12px; color:var(--brand); font-weight:700; text-decoration:none;">
+          <i class="fas fa-key"></i> Forgot Password Recovery
+        </a>
+      </div>
+
+      <button type="submit" class="btn bp" style="width:100%; justify-content:center; font-family:var(--font-mono); font-weight:700;">
+        <i class="fas fa-check-circle" style="margin-right:6px;"></i> Update Password
+      </button>
+    </form>
   </div>
 </div>
 {% endblock %}
