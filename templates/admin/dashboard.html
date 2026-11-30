@@ -639,9 +639,15 @@
     <div class="sb-kpi-card">
       <div class="sb-kpi-lbl">Branch Breakdown</div>
       <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
-        <span class="branch-pill branch-aiml">AIML: {{ branch_counts.AIML|default(0) }}</span>
-        <span class="branch-pill branch-computer">CSE: {{ branch_counts.Computer|default(0) }}</span>
-        <span class="branch-pill branch-it">IT: {{ branch_counts.IT|default(0) }}</span>
+        {% if departments %}
+          {% for d in departments %}
+          <span class="branch-pill branch-{% if 'aiml' in d.code|lower %}aiml{% elif 'co' in d.code|lower or 'cse' in d.code|lower %}computer{% elif 'it' in d.code|lower %}it{% else %}gen{% endif %}">{{ d.code }}: {{ branch_counts.get(d.code, 0) }}</span>
+          {% endfor %}
+        {% else %}
+          <span class="branch-pill branch-aiml">AIML: {{ branch_counts.AIML|default(0) }}</span>
+          <span class="branch-pill branch-computer">CSE: {{ branch_counts.COE|default(branch_counts.Computer|default(0)) }}</span>
+          <span class="branch-pill branch-it">IT: {{ branch_counts.IT|default(0) }}</span>
+        {% endif %}
       </div>
       <div class="sb-kpi-note" style="margin-top:8px;">{{ total_classes }} active divisions</div>
     </div>
@@ -656,9 +662,17 @@
     <div class="sb-filter-group">
       <select class="select-mini" id="sbBranchFilter" onchange="filterStudentTable()">
         <option value="">All Branches</option>
-        <option value="aiml">AIML</option>
-        <option value="comp">Computer / CSE</option>
-        <option value="it">IT</option>
+        {% if departments %}
+          {% for d in departments %}
+          <option value="{{ d.code|lower }}">{{ d.code }} - {{ d.name }}</option>
+          {% endfor %}
+        {% else %}
+          <option value="aiml">AIML</option>
+          <option value="coe">COE - Computer Engineering</option>
+          <option value="it">IT - Information Technology</option>
+          <option value="ai">AI - Artificial Intelligence</option>
+          <option value="entc">ENTC - Electronics &amp; Telecommunication</option>
+        {% endif %}
       </select>
       <select class="select-mini" id="sbFaceFilter" onchange="filterStudentTable()">
         <option value="">All Biometric Status</option>
@@ -686,7 +700,7 @@
       <tbody>
         {% if recent_students and recent_students|length > 0 %}
           {% for st in recent_students %}
-          <tr class="stu-row" data-name="{{ st.name|lower }}" data-id="{{ st.student_id|lower }}" data-roll="{{ st.roll_number|lower }}" data-class="{{ st.class_name|lower }}" data-branch="{{ st.branch|lower }}" data-face="{% if st.has_face %}ready{% else %}missing{% endif %}">
+          <tr class="stu-row" data-name="{{ st.name|lower }}" data-id="{{ st.student_id|lower }}" data-roll="{{ st.roll_number|lower }}" data-class="{{ st.class_name|lower }}" data-branch="{{ st.branch|lower }}" data-dept="{{ (st.dept_code or '')|lower }}" data-face="{% if st.has_face %}ready{% else %}missing{% endif %}">
             <td>
               <div class="stu-info">
                 <img src="{{ url_for('admin.get_student_avatar', student_id=st.id) }}"
@@ -959,10 +973,29 @@ function filterStudentTable() {
     const roll = row.getAttribute('data-roll') || '';
     const cls = row.getAttribute('data-class') || '';
     const branch = row.getAttribute('data-branch') || '';
+    const dept = row.getAttribute('data-dept') || '';
     const face = row.getAttribute('data-face') || '';
 
     const matchesQuery = !query || name.includes(query) || id.includes(query) || roll.includes(query) || cls.includes(query);
-    const matchesBranch = !branchFilter || branch.includes(branchFilter);
+    
+    // Precise branch/department match
+    let matchesBranch = true;
+    if (branchFilter) {
+      if (branchFilter === 'ai') {
+        matchesBranch = (dept === 'ai') || (branch === 'ai') || branch.includes('artificial intelligence') && !branch.includes('machine learning');
+      } else if (branchFilter === 'aiml') {
+        matchesBranch = (dept === 'aiml') || branch.includes('aiml') || (branch.includes('artificial intelligence') && branch.includes('machine learning'));
+      } else if (branchFilter === 'coe' || branchFilter === 'comp') {
+        matchesBranch = (dept === 'coe') || branch.includes('coe') || branch.includes('comp') || branch.includes('cse');
+      } else if (branchFilter === 'it') {
+        matchesBranch = (dept === 'it') || branch.includes('it') || branch.includes('information technology');
+      } else if (branchFilter === 'entc') {
+        matchesBranch = (dept === 'entc') || branch.includes('entc') || branch.includes('electronic') || branch.includes('telecommunication');
+      } else {
+        matchesBranch = (dept === branchFilter) || branch.includes(branchFilter);
+      }
+    }
+
     const matchesFace = !faceFilter || face === faceFilter;
 
     if (matchesQuery && matchesBranch && matchesFace) {

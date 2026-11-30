@@ -74,8 +74,19 @@ def dashboard():
     # Student Block Metrics & Roster
     pending_students_count = PendingStudent.query.filter_by(status='pending').count()
     face_enrolled_count = Student.query.filter(Student.photo_count > 0).count()
-    branches = ['AIML', 'Computer', 'IT']
-    branch_counts = {b: Student.query.filter(Student.branch.ilike(f'%{b}%')).count() for b in branches}
+    
+    # Dynamic departments for breakdown and filtering
+    departments = Department.query.order_by(Department.name.asc()).all()
+    branch_counts = {}
+    for d in departments:
+        count = Student.query.filter(
+            or_(
+                Student.department_id == d.id,
+                Student.branch.ilike(f'%{d.code}%'),
+                Student.branch.ilike(f'%{d.name}%')
+            )
+        ).count()
+        branch_counts[d.code] = count
 
     recent_students_raw = Student.query.order_by(Student.created_at.desc()).limit(10).all()
     recent_students_list = []
@@ -83,13 +94,15 @@ def dashboard():
         total_att = AttendanceRecord.query.filter_by(student_id=s.id).count()
         pres_att = AttendanceRecord.query.filter_by(student_id=s.id, status='present').count()
         pct = round((pres_att / total_att * 100), 1) if total_att else 0
+        dept_code = s.department.code if s.department else (s.class_ref.department.code if (s.class_ref and s.class_ref.department) else '')
         recent_students_list.append({
             'id': s.id,
             'name': s.name,
             'student_id': s.student_id or s.registration_number or f'STU{s.id:03d}',
             'roll_number': s.roll_number or '-',
             'email': s.email or '-',
-            'branch': s.branch or 'General',
+            'branch': s.branch or (s.department.code if s.department else 'General'),
+            'dept_code': dept_code,
             'class_name': s.class_ref.full_name if s.class_ref else 'Unassigned',
             'has_face': bool((s.photo_count or 0) > 0 or s.has_embeddings),
             'photo_count': s.image_count,
@@ -110,6 +123,7 @@ def dashboard():
         recent_students=recent_students_list,
         pending_students_count=pending_students_count,
         face_enrolled_count=face_enrolled_count,
+        departments=departments,
         branch_counts=branch_counts,
         institute_name="GH Raisoni College of Engineering & Management"
     )
