@@ -453,6 +453,34 @@ def run_safe_migrations(app=None):
         if ambiguous_classes:
             print(f"  [Migration Warning] Ambiguous Class records preserved untouched (require explicit resolution): {ambiguous_classes}")
 
+        # Backfill exactly ONE active semester per existing (program, cohort, academic_year, year_of_study)
+        from models import CohortSemesterActivation
+        seen_scopes = set()
+        for enr in StudentAcademicEnrollment.query.filter_by(is_current=True).all():
+            if not (enr.program_id and enr.cohort_id and enr.academic_year_id and enr.year_of_study):
+                continue
+            scope = (enr.program_id, enr.cohort_id, enr.academic_year_id, enr.year_of_study)
+            if scope in seen_scopes:
+                continue
+            seen_scopes.add(scope)
+            if CohortSemesterActivation.query.filter_by(
+                program_id=enr.program_id, cohort_id=enr.cohort_id,
+                academic_year_id=enr.academic_year_id, year_of_study=enr.year_of_study,
+                is_active=True
+            ).count() == 0:
+                db.session.add(CohortSemesterActivation(
+                    program_id=enr.program_id,
+                    cohort_id=enr.cohort_id,
+                    academic_year_id=enr.academic_year_id,
+                    year_of_study=enr.year_of_study,
+                    program_semester_id=enr.program_semester_id,
+                    semester_number=enr.semester_number or 1,
+                    is_active=True,
+                    activated_at=datetime.utcnow(),
+                    transition_notes='Initial backfill from active student enrollment'
+                ))
+        db.session.commit()
+
         print("  [Migration] Verified photo verification, notification, timetable & detention indexes.")
         print("✅ Safe migrations completed successfully.")
 
@@ -469,6 +497,8 @@ def rollback_hierarchy_migrations(app=None):
 
     with app.app_context():
         with db.engine.connect() as conn:
+            conn.execute(text("DROP TABLE IF EXISTS cohort_semester_transition_logs"))
+            conn.execute(text("DROP TABLE IF EXISTS cohort_semester_activations"))
             conn.execute(text("DROP TABLE IF EXISTS student_progression_logs"))
             conn.execute(text("DROP TABLE IF EXISTS student_academic_enrollments"))
             conn.execute(text("DROP TABLE IF EXISTS course_offerings"))

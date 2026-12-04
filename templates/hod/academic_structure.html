@@ -152,6 +152,55 @@
   </div>
 </div>
 
+<!-- 3b. Active Semesters & Atomic Transition Control -->
+<div class="as-card fu fu2">
+  <h2 style="font-size:17px; font-weight:800; margin-bottom:10px;"><i class="fas fa-toggle-on" style="color:var(--brand);"></i> Active Semester Control (One Active Semester per Cohort / Year of Study)</h2>
+  <form method="POST" action="{{ url_for('hod.activate_semester_route') }}" style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-bottom:14px; padding:12px; background:var(--bg0); border-radius:10px;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="program_id" value="{{ selected_program.id }}">
+    <input type="hidden" name="academic_year_id" value="{{ selected_ay_id or '' }}">
+    <div class="fg" style="margin:0; min-width:150px;"><label class="fl">Admission Cohort</label>
+      <select name="cohort_id" class="fc" required>
+        {% for ch in cohorts %}
+        <option value="{{ ch.id }}">{{ ch.code }} ({{ ch.name }})</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="fg" style="margin:0; min-width:110px;"><label class="fl">Year of Study</label>
+      <select name="year_of_study" class="fc" required>
+        {% for y in range(1, (selected_program.duration_years or 4) + 1) %}
+        <option value="{{ y }}">Year {{ y }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="fg" style="margin:0; min-width:140px;"><label class="fl">Activate Semester</label>
+      <select name="target_semester_number" class="fc" required>
+        {% for ps in program_semesters %}
+        <option value="{{ ps.semester_number }}">{{ ps.semester_name }} (Yr {{ ps.year_of_study }})</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="fg" style="margin:0; flex:1;"><label class="fl">Transition Reason</label>
+      <input type="text" name="reason" placeholder="Authorized semester transition" class="fc">
+    </div>
+    <button type="submit" class="btn bp btn-sm"><i class="fas fa-arrows-rotate"></i> Transition Active Semester</button>
+  </form>
+
+  <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:10px;">
+    {% for act in active_semesters %}
+    <div style="padding:10px 14px; border:1.5px solid var(--brand); border-radius:10px; background:rgba(15,32,76,0.03); font-size:12.5px;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>{{ act.cohort.code if act.cohort else '' }} &bull; Year {{ act.year_of_study }}</strong>
+        <span class="badge bag">Active: Sem {{ act.semester_number }}</span>
+      </div>
+      <div style="font-size:11px; color:var(--t2); margin-top:4px;">{{ act.transition_notes or '' }}</div>
+    </div>
+    {% else %}
+    <div style="font-size:12.5px; color:var(--t2);">No active semester activated yet for this program/session.</div>
+    {% endfor %}
+  </div>
+</div>
+
 <!-- 4. Student Academic Progression -->
 <div class="as-card fu fu3">
   <h2 style="font-size:17px; font-weight:800; margin-bottom:12px;"><i class="fas fa-arrow-up-right-dots"></i> Authorized Student Academic Progression ({{ enrollments|length }})</h2>

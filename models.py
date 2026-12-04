@@ -1268,5 +1268,60 @@ class StudentProgressionLog(db.Model):
     authorized_by = db.relationship('User', foreign_keys=[authorized_by_id])
 
 
+class CohortSemesterActivation(db.Model):
+    """
+    Enforces exactly ONE active semester per (program_id, cohort_id, academic_year_id, year_of_study).
+    Backed by a partial unique index WHERE is_active = 1 (supported by SQLite and PostgreSQL).
+    """
+    __tablename__ = 'cohort_semester_activations'
+    id = db.Column(db.Integer, primary_key=True)
+    program_id = db.Column(db.Integer, db.ForeignKey('programs.id', ondelete='CASCADE'), nullable=False, index=True)
+    cohort_id = db.Column(db.Integer, db.ForeignKey('admission_cohorts.id', ondelete='CASCADE'), nullable=False, index=True)
+    academic_year_id = db.Column(db.Integer, db.ForeignKey('academic_years.id', ondelete='CASCADE'), nullable=False, index=True)
+    year_of_study = db.Column(db.Integer, nullable=False)
+    program_semester_id = db.Column(db.Integer, db.ForeignKey('program_semesters.id', ondelete='SET NULL'), nullable=True, index=True)
+    semester_number = db.Column(db.Integer, nullable=False)
+    is_active = db.Column(db.Boolean, default=False, nullable=False, index=True)
+    activated_at = db.Column(db.DateTime, nullable=True)
+    deactivated_at = db.Column(db.DateTime, nullable=True)
+    activated_by_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    transition_notes = db.Column(db.String(300), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    program = db.relationship('Program')
+    cohort = db.relationship('AdmissionCohort')
+    academic_year_ref = db.relationship('AcademicYear')
+    program_semester = db.relationship('ProgramSemester')
+    activated_by = db.relationship('User', foreign_keys=[activated_by_id])
+
+    __table_args__ = (
+        db.UniqueConstraint('program_id', 'cohort_id', 'academic_year_id', 'year_of_study', 'semester_number', name='uq_csa_scope_sem'),
+        db.Index(
+            'idx_csa_one_active_per_cohort_year',
+            'program_id', 'cohort_id', 'academic_year_id', 'year_of_study',
+            unique=True,
+            sqlite_where=db.text('is_active = 1'),
+            postgresql_where=db.text('is_active IS TRUE')
+        ),
+    )
+
+
+class CohortSemesterTransitionLog(db.Model):
+    __tablename__ = 'cohort_semester_transition_logs'
+    id = db.Column(db.Integer, primary_key=True)
+    program_id = db.Column(db.Integer, db.ForeignKey('programs.id', ondelete='CASCADE'), nullable=False, index=True)
+    cohort_id = db.Column(db.Integer, db.ForeignKey('admission_cohorts.id', ondelete='CASCADE'), nullable=False, index=True)
+    academic_year_id = db.Column(db.Integer, db.ForeignKey('academic_years.id', ondelete='CASCADE'), nullable=False, index=True)
+    year_of_study = db.Column(db.Integer, nullable=False)
+    from_semester = db.Column(db.Integer, nullable=True)
+    to_semester = db.Column(db.Integer, nullable=False)
+    reason = db.Column(db.String(300), nullable=True)
+    actor_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    actor = db.relationship('User', foreign_keys=[actor_id])
+
+
+
 
 

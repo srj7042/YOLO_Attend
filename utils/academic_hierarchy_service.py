@@ -12,7 +12,8 @@ from extensions import db
 from models import (
     Institution, Department, Program, AdmissionCohort, AcademicYear,
     ProgramSemester, Class, Student, Subject, Curriculum, CurriculumCourse,
-    CourseOffering, StudentAcademicEnrollment, StudentProgressionLog
+    CourseOffering, StudentAcademicEnrollment, StudentProgressionLog,
+    CohortSemesterActivation, CohortSemesterTransitionLog
 )
 
 
@@ -334,3 +335,110 @@ def update_student_progression_state(student_id, action, backlogs=None, target_y
     ))
     db.session.commit()
     return True, f"Updated student progression ({action})."
+
+
+def get_active_semester_for_scope(program_id, cohort_id, academic_year_id, year_of_study):
+    """Returns the single active CohortSemesterActivation for the given scope, or None."""
+    return CohortSemesterActivation.query.filter_by(
+        program_id=program_id,
+        cohort_id=cohort_id,
+        academic_year_id=academic_year_id,
+        year_of_study=year_of_study,
+        is_active=True
+    ).first()
+
+
+def activate_or_transition_semester(program_id, cohort_id, academic_year_id, year_of_study,
+                                    target_semester_number, actor_id=None, reason='',
+                                    enforce_dates=False, current_date=None):
+    """
+    Atomically deactivates the currently active semester for
+    (program_id, cohort_id, academic_year_id, year_of_study) and activates
+    target_semester_number.
+    - Enforces one-active-semester rule via DB transaction + partial unique index.
+    - Does NOT automatically promote students or alter historical enrollments/attendance.
+    """
+    prog = Program.query.get(program_id)
+    cohort = AdmissionCohort.query.get(cohort_id)
+    ay = AcademicYear.query.get(academic_year_id)
+    if not prog or not cohort or not ay:
+        return False, "Invalid program, admission cohort, or academic session."
+    if cohort.program_id != prog.id:
+        return False, "Admission cohort does not belong to the selected program."
+
+    ps = ProgramSemester.query.filter_by(
+        program_id=prog.id,
+        academic_year_id=ay.id,
+        semester_number=int(target_semester_number)
+    ).first()
+    if not ps:
+        return False, f"Semester {target_semester_number} is not configured for {prog.code} in session {ay.name}."
+    if int(ps.year_of_study) != int(year_of_study):
+        return False, f"Semester {target_semester_number} belongs to Year {ps.year_of_study}, not Year {year_of_study}."
+
+    if enforce_dates and ps.start_date:
+        ref_date = current_date or datetime.utcnow().date()
+        if ref_date < ps.start_date:
+            return False, f"Cannot activate {ps.semester_name} before its configured start date ({ps.start_date})."
+
+    try:
+        currently_active = CohortSemesterActivation.query.filter_by(
+            program_id=prog.id,
+            cohort_id=cohort.id,
+            academic_year_id=ay.id,
+            year_of_study=int(year_of_study),
+            is_active=True
+        ).all()
+
+        from_sem = currently_active[0].semester_number if currently_active else None
+        if from_sem == int(target_semester_number):
+            return True, f"Semester {target_semester_number} is already active for {cohort.code} Year {year_of_study}."
+
+        now = datetime.utcnow()
+        for act in currently_active:
+            act.is_active = False
+            act.deactivated_at = now
+        db.session.flush()  # Release partial unique index slot before activating target
+
+        target_act = CohortSemesterActivation.query.filter_by(
+            program_id=prog.id,
+            cohort_id=cohort.id,
+            academic_year_id=ay.id,
+            year_of_study=int(year_of_study),
+            semester_number=int(target_semester_number)
+        ).first()
+
+        if not target_act:
+            target_act = CohortSemesterActivation(
+                program_id=prog.id,
+                cohort_id=cohort.id,
+                academic_year_id=ay.id,
+                year_of_study=int(year_of_study),
+                program_semester_id=ps.id,
+                semester_number=int(target_semester_number)
+            )
+            db.session.add(target_act)
+
+        target_act.program_semester_id = ps.id
+        target_act.is_active = True
+        target_act.activated_at = now
+        target_act.deactivated_at = None
+        target_act.activated_by_id = actor_id
+        target_act.transition_notes = reason or f"Activated Semester {target_semester_number}"
+
+        db.session.add(CohortSemesterTransitionLog(
+            program_id=prog.id,
+            cohort_id=cohort.id,
+            academic_year_id=ay.id,
+            year_of_study=int(year_of_study),
+            from_semester=from_sem,
+            to_semester=int(target_semester_number),
+            reason=reason or f"Transitioned from Sem {from_sem} to Sem {target_semester_number}",
+            actor_id=actor_id
+        ))
+        db.session.commit()
+        return True, f"Activated Semester {target_semester_number} for {cohort.code} (Year {year_of_study}, {ay.name})."
+    except Exception as e:
+        db.session.rollback()
+        return False, f"Semester transition failed: {str(e)}"
+

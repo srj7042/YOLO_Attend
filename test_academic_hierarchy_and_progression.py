@@ -25,12 +25,15 @@ from models import (
     Institution, Department, Program, AdmissionCohort, AcademicYear,
     ProgramSemester, Class, User, Student, Subject, Curriculum,
     CurriculumCourse, CourseOffering, StudentAcademicEnrollment,
-    StudentProgressionLog, AttendanceRecord, ClassTeacherAssignment
+    StudentProgressionLog, AttendanceRecord, ClassTeacherAssignment,
+    CohortSemesterActivation, CohortSemesterTransitionLog
 )
+from sqlalchemy.exc import IntegrityError
 from utils.academic_hierarchy_service import (
     configure_program_structure, create_dynamic_division,
     offer_curriculum_to_division, promote_students_authorized,
-    update_student_progression_state
+    update_student_progression_state, get_active_semester_for_scope,
+    activate_or_transition_semester
 )
 from utils.batch_service import confirm_batch_allocation
 
@@ -228,6 +231,60 @@ class TestAcademicHierarchyAndProgression(unittest.TestCase):
             'program_id': self.ids['prog_btech'], 'duration_years': 4, 'total_semesters': 8, 'semesters_per_year': 2
         })
         self.assertEqual(r_403.status_code, 403)
+
+    def test_03_one_active_semester_rule_and_atomic_transition(self):
+        with self.app.app_context():
+            btech = Program.query.get(self.ids['prog_btech'])
+            configure_program_structure(btech, 4, 8, 2, 'CREDIT_BASED', 2, self.ids['ay26'])
+
+            cohort_y1 = AdmissionCohort(program_id=btech.id, code='COHORT-2026', name='2026 Batch', admission_year=2026)
+            cohort_y2 = AdmissionCohort(program_id=btech.id, code='COHORT-2025', name='2025 Batch', admission_year=2025)
+            db.session.add_all([cohort_y1, cohort_y2])
+            db.session.commit()
+
+            # Activate Sem 1 for Year 1 (2026 batch) and Sem 3 for Year 2 (2025 batch) independently
+            ok1, _ = activate_or_transition_semester(btech.id, cohort_y1.id, self.ids['ay26'], 1, 1, actor_id=self.ids['hod_coe'])
+            ok2, _ = activate_or_transition_semester(btech.id, cohort_y2.id, self.ids['ay26'], 2, 3, actor_id=self.ids['hod_coe'])
+            self.assertTrue(ok1 and ok2)
+            self.assertEqual(get_active_semester_for_scope(btech.id, cohort_y1.id, self.ids['ay26'], 1).semester_number, 1)
+            self.assertEqual(get_active_semester_for_scope(btech.id, cohort_y2.id, self.ids['ay26'], 2).semester_number, 3)
+
+            # Year mismatch rejected (Sem 3 cannot be activated on Year 1)
+            ok_bad, msg_bad = activate_or_transition_semester(btech.id, cohort_y1.id, self.ids['ay26'], 1, 3, actor_id=self.ids['hod_coe'])
+            self.assertFalse(ok_bad)
+            self.assertIn('belongs to Year 2', msg_bad)
+
+            # Database partial unique index prevents 2 active semesters in the same scope
+            dup_act = CohortSemesterActivation(
+                program_id=btech.id, cohort_id=cohort_y1.id,
+                academic_year_id=self.ids['ay26'], year_of_study=1,
+                semester_number=2, is_active=True
+            )
+            db.session.add(dup_act)
+            with self.assertRaises(IntegrityError):
+                db.session.commit()
+            db.session.rollback()
+
+            # Atomic transition Sem 1 -> Sem 2 for cohort_y1 Year 1
+            ok_tr, _ = activate_or_transition_semester(btech.id, cohort_y1.id, self.ids['ay26'], 1, 2, actor_id=self.ids['hod_coe'], reason='Even sem start')
+            self.assertTrue(ok_tr)
+            self.assertEqual(CohortSemesterActivation.query.filter_by(
+                program_id=btech.id, cohort_id=cohort_y1.id, academic_year_id=self.ids['ay26'], year_of_study=1, is_active=True
+            ).count(), 1)
+            self.assertEqual(get_active_semester_for_scope(btech.id, cohort_y1.id, self.ids['ay26'], 1).semester_number, 2)
+            log = CohortSemesterTransitionLog.query.filter_by(cohort_id=cohort_y1.id, to_semester=2).first()
+            self.assertEqual(log.from_semester, 1)
+
+            c_y1_id = cohort_y1.id
+
+        # Cross-dept HOD IT gets 403 on semester activation
+        self._login(self.ids['hod_it'])
+        r_403 = self.client.post('/hod/academic-structure/semester/activate', data={
+            'program_id': self.ids['prog_btech'], 'cohort_id': c_y1_id,
+            'academic_year_id': self.ids['ay26'], 'year_of_study': 1, 'target_semester_number': 1
+        })
+        self.assertEqual(r_403.status_code, 403)
+
 
 
 if __name__ == '__main__':

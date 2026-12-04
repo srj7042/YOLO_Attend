@@ -12,12 +12,14 @@ from models import (
     PracticalBatchConfig, PracticalBatch, PracticalBatchStudent,
     PracticalBatchAllocationVersion, AllocationAuditLog,
     Institution, AdmissionCohort, ProgramSemester, CourseOffering,
-    StudentAcademicEnrollment, StudentProgressionLog
+    StudentAcademicEnrollment, StudentProgressionLog,
+    CohortSemesterActivation, CohortSemesterTransitionLog
 )
 from utils.academic_hierarchy_service import (
     configure_program_structure, create_dynamic_division,
     offer_curriculum_to_division, promote_students_authorized,
-    update_student_progression_state
+    update_student_progression_state, get_active_semester_for_scope,
+    activate_or_transition_semester
 )
 from utils.curriculum_service import (
     VALID_CATEGORIES, VALID_SUBJECT_TYPES, TEMPLATE_COLUMNS,
@@ -1863,6 +1865,19 @@ def curriculum():
         q = q.filter(Curriculum.academic_year_label == selected_ay)
     if selected_program_id:
         q = q.filter(Curriculum.program_id == selected_program_id)
+
+    # Default to active semester when no explicit semester filter is chosen
+    if not selected_semester and selected_program_id:
+        ay_obj = AcademicYear.query.filter_by(name=selected_ay).first() if selected_ay else AcademicYear.query.filter_by(is_current=True).first()
+        if ay_obj:
+            act_sem = CohortSemesterActivation.query.filter_by(
+                program_id=selected_program_id,
+                academic_year_id=ay_obj.id,
+                is_active=True
+            ).first()
+            if act_sem:
+                selected_semester = act_sem.semester_number
+
     if selected_semester:
         q = q.filter(Curriculum.semester == selected_semester)
 
@@ -2731,6 +2746,16 @@ def academic_structure():
         enr_q = enr_q.filter_by(semester_number=selected_semester)
     enrollments = enr_q.all()
 
+    active_semesters = CohortSemesterActivation.query.filter_by(
+        program_id=selected_program.id,
+        academic_year_id=selected_ay_id,
+        is_active=True
+    ).order_by(CohortSemesterActivation.year_of_study.asc()).all() if (selected_program and selected_ay_id) else []
+
+    transition_logs = CohortSemesterTransitionLog.query.filter_by(
+        program_id=selected_program.id
+    ).order_by(CohortSemesterTransitionLog.created_at.desc()).limit(10).all() if selected_program else []
+
     return render_template(
         'hod/academic_structure.html',
         dept=dept,
@@ -2744,8 +2769,46 @@ def academic_structure():
         cohorts=cohorts,
         program_semesters=program_semesters,
         divisions=divisions,
-        enrollments=enrollments
+        enrollments=enrollments,
+        active_semesters=active_semesters,
+        transition_logs=transition_logs
     )
+
+
+@hod_bp.route('/academic-structure/semester/activate', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def activate_semester_route():
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.academic_structure'))
+
+    program_id = request.form.get('program_id', type=int)
+    cohort_id = request.form.get('cohort_id', type=int)
+    academic_year_id = request.form.get('academic_year_id', type=int)
+    year_of_study = request.form.get('year_of_study', type=int)
+    target_semester_number = request.form.get('target_semester_number', type=int)
+    reason = request.form.get('reason', '').strip()
+    enforce_dates = request.form.get('enforce_dates') in ('1', 'true', 'on')
+
+    prog = Program.query.get_or_404(program_id)
+    dept = get_hod_department(current_user)
+    if current_user.role != 'admin' and (not dept or prog.department_id != dept.id):
+        abort(403)
+
+    success, msg = activate_or_transition_semester(
+        program_id=prog.id,
+        cohort_id=cohort_id,
+        academic_year_id=academic_year_id,
+        year_of_study=year_of_study,
+        target_semester_number=target_semester_number,
+        actor_id=current_user.id,
+        reason=reason,
+        enforce_dates=enforce_dates
+    )
+    flash(msg, 'success' if success else 'error')
+    return redirect(url_for('hod.academic_structure', department_id=prog.department_id, program_id=prog.id, academic_year_id=academic_year_id))
 
 
 @hod_bp.route('/academic-structure/program/configure', methods=['POST'])

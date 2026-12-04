@@ -7,9 +7,11 @@ from models import (
     PhotoVerificationRequest, StudentPhotoSubmissionImage, PhotoReviewHistory,
     Notification, AuditLog, TimetableEntry, StudentDetentionStatus,
     Curriculum, CurriculumCourse, CourseOffering, StudentAcademicEnrollment,
-    PracticalBatchConfig, PracticalBatch, PracticalBatchStudent
+    PracticalBatchConfig, PracticalBatch, PracticalBatchStudent,
+    CohortSemesterActivation
 )
 from utils.batch_service import is_subject_practical_eligible, transfer_student_between_batches
+from utils.academic_hierarchy_service import get_active_semester_for_scope
 from extensions import db
 from datetime import datetime, date, timedelta
 from sqlalchemy import or_, func
@@ -2289,6 +2291,14 @@ def class_curriculum(class_id=None):
         )
     )
     selected_semester = request.args.get('semester', type=int)
+    active_sem_rec = None
+    if current_class.program_id and current_class.cohort_id and current_class.academic_year_id and current_class.year:
+        active_sem_rec = get_active_semester_for_scope(
+            current_class.program_id, current_class.cohort_id,
+            current_class.academic_year_id, current_class.year
+        )
+    if not selected_semester and not request.args.get('curriculum_id') and active_sem_rec:
+        selected_semester = active_sem_rec.semester_number
     if selected_semester:
         curr_q = curr_q.filter(Curriculum.semester == selected_semester)
 
