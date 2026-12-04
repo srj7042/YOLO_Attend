@@ -26,17 +26,6 @@
     </div>
   </div>
 
-  <!-- Educational Delegation Architecture Alert -->
-  <div class="al al-info fu fu1" style="margin-bottom:22px; border-radius:12px; padding:14px 18px;">
-    <i class="fas fa-diagram-project" style="font-size:18px; margin-right:6px; flex-shrink:0;"></i>
-    <div>
-      <strong style="color:var(--brand); font-weight:700;">Academic Governance Delegation Model:</strong>
-      <span style="font-size:13px; color:var(--t1);">
-        As HOD, allot an active faculty member as the <strong>Class Teacher</strong> for each class division. The designated Class Teacher is automatically empowered with administrative authority to allot subject-wise faculty to that class.
-      </span>
-    </div>
-  </div>
-
   <!-- KPI Metric Cards -->
   {% set total_cls = classes|length %}
   {% set assigned_ct_cls = classes|selectattr('current_class_teacher')|list|length %}
