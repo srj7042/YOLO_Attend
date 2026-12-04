@@ -90,6 +90,23 @@
 - **Timetable Clash Detection & Bulk CSV Onboarding**: Real-time faculty and classroom conflict checks with automated CSV timetable ingestion.
 - **Biometric Anti-Spoofing & Replay Attack Protection**: Liveness texture evaluation for digital screen and photo replay prevention during classroom attendance.
 
+### 11. 📚 Academic Curriculum Management
+- **University Teaching & Evaluation Schemes (`/hod/curriculum`)**: Manage institutional, department, program, academic year, semester (1–8), and section curricula with **L/T/P** weekly hours, configurable credits, and **TAE/CAE/ESE/INT/EXT** evaluation marks.
+- **Version History & Archival Protection**: Immutable `CurriculumVersionLog` snapshots on every change; blocks permanent deletion of courses referenced by historical attendance records and supports safe archiving.
+- **Operational Subject Sync & CSV/Excel Import-Export**: Downloadable CSV/Excel templates, row-by-row validation preview, transactional import, export, and one-click sync to class `Subject` records without duplicates.
+- **Role-Scoped Views**: Class Teachers view their assigned division's curriculum (`/teacher/class-curriculum`), and Students have read-only access to their enrolled class curriculum (`/student/curriculum`).
+
+### 12. 🧪 Dynamic Practical Batch Management
+- **Per-Subject, Per-Division Configuration (`/hod/practical-batches/<subject_id>`)**: Independently configure batch counts and naming conventions for Practical and Theory + Practical subjects (Theory-only subjects remain excluded).
+- **Deterministic Balanced Allocation**: Distributes eligible enrolled students using `baseSize = floor(N / B)` and `remainder = N % B` across the first batches, with **Preview Before Confirmation** and transactional persistence.
+- **Enrollment Drift Reconciliation & Transfers**: Detects newly enrolled or departed students, supports incremental reconciliation or explicit rebalancing, allows manual student transfers with `AllocationAuditLog` trails, and preserves historical attendance linked to original `batch_id` and `allocation_version`.
+- **Timetable, Class Teacher & YOLO Attendance Integration**: Schedule separate practical timetable slots (distinct faculty, lab/room, and time) per batch; Class Teachers view division batches (`/teacher/class-batches`, with reassignment gated by HOD permission); YOLO attendance sessions scoped to a `batch_id` restrict recognition strictly to that batch's roster.
+
+### 13. 🔍 Enhanced Admin & HOD Directory Controls
+- **HOD Subject Management (`/hod/subjects`)**: Year/Class selector blocks, multi-class subject creation, `Theory` / `Practical` / `Elective` categorization, and inline Edit/Delete actions.
+- **Multi-Branch HOD Students Directory (`/hod/students`)**: Cross-branch visibility with quick branch pills, Filter button, and alphabetical sorting by student name (`A–Z`) across directories and filter dropdowns (`Name (Code)`).
+- **Admin Dashboard, Analytics & Settings**: Dynamic department branch filters, `FY/SY/TY/Final` attendance trends API, multi-parameter Analytics filter bar, and Forgot Password / password management in Admin Settings.
+
 ---
 
 ## 🏗️ System Architecture
@@ -186,13 +203,18 @@ YOLO_Attend/
 │   │   └── permissions.html    # RBAC permissions matrix
 │   ├── teacher/                # Teacher attendance & lecture management views
 │   ├── student/                # Student attendance portal
-│   ├── hod/                    # HOD department views
+│   ├── hod/                    # HOD department, curriculum, subjects & practical batch views
 │   ├── director/               # Director executive views
 │   └── auth/                   # Authentication & login templates
+├── migrations/
+│   └── safe_migrate.py         # Idempotent schema migrations, indexes & rollback helpers
 ├── uploads/
 │   └── training_images/        # Isolated per-student dataset image storage
 ├── utils/
-│   └── auth_utils.py           # Permission helpers & role-based redirection
+│   ├── auth_utils.py           # Permission helpers & role-based redirection
+│   ├── hod_service.py          # HOD scoping, faculty allotments & student search
+│   ├── curriculum_service.py   # Curriculum validation, versioning, sync & CSV/Excel import-export
+│   └── batch_service.py        # Practical batch balancing, reconciliation & audit service
 ├── models.py                   # SQLAlchemy database schemas & helper methods
 ├── app.py                      # Application factory, blueprint registration & seeders
 ├── config.py                   # Database & application configurations
@@ -277,8 +299,9 @@ Upon initial startup, the database is pre-seeded with role-based demo accounts:
 
 ## 🧪 Testing & Verification
 
-Run the complete automated test suites (25 unit & integration tests covering CyberVidya attendance, faculty timetable, department segregation, photo verification, and HOD workflows):
+Run the complete automated test suites (covering Academic Curriculum Management, Dynamic Practical Batches, CyberVidya attendance, faculty timetable, detention, department segregation, photo verification, and HOD workflows):
 ```bash
+pytest test_curriculum_management.py test_practical_batches.py test_detention_and_addons.py -v
 python -m unittest test_cybervidya_and_timetable.py test_approved_attendance.py test_hod_and_class_teacher_allotment.py test_photo_verification_workflow.py
 ```
 
