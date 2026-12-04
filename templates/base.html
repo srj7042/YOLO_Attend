@@ -257,6 +257,9 @@ tr:last-child td{border-bottom:none}tr:hover td{background:rgba(91,45,142,.04);c
     <a href="{{ url_for('hod.academic_structure') }}" class="nav-item {% if request.endpoint == 'hod.academic_structure' %}active{% endif %}">
       <i class="fas fa-graduation-cap"></i> <span>Academic Structure</span>
     </a>
+    <a href="{{ url_for('hod.progression_dashboard') }}" class="nav-item {% if request.endpoint == 'hod.progression_dashboard' %}active{% endif %}">
+      <i class="fas fa-forward"></i> <span>Semester Progression</span>
+    </a>
     {% endif %}
 
     {% if has_permission('view_students') %}

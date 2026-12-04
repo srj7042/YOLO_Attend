@@ -1,7 +1,8 @@
-from flask import Blueprint, render_template, redirect, url_for, request, flash, jsonify, make_response, send_file, abort
+from flask import Blueprint, render_template, redirect, url_for, request, flash, jsonify, make_response, send_file, abort, current_app
 from flask_login import login_required, current_user
 import csv
 import io
+from datetime import datetime, date
 from extensions import db
 from models import (
     User, Class, Subject, Student, AttendanceRecord, ApprovalRequest,
@@ -13,13 +14,19 @@ from models import (
     PracticalBatchAllocationVersion, AllocationAuditLog,
     Institution, AdmissionCohort, ProgramSemester, CourseOffering,
     StudentAcademicEnrollment, StudentProgressionLog,
-    CohortSemesterActivation, CohortSemesterTransitionLog
+    CohortSemesterActivation, CohortSemesterTransitionLog,
+    SemesterTransitionSchedule, ProgressionException, SchedulerJobRun
 )
 from utils.academic_hierarchy_service import (
     configure_program_structure, create_dynamic_division,
     offer_curriculum_to_division, promote_students_authorized,
     update_student_progression_state, get_active_semester_for_scope,
     activate_or_transition_semester
+)
+from utils.semester_progression_service import (
+    schedule_semester_transition, preview_scheduled_transition,
+    execute_semester_transition, resolve_progression_exception,
+    run_due_semester_transitions
 )
 from utils.curriculum_service import (
     VALID_CATEGORIES, VALID_SUBJECT_TYPES, TEMPLATE_COLUMNS,
@@ -2986,6 +2993,230 @@ def update_student_progression_route(student_id):
     )
     flash(msg, 'success' if success else 'error')
     return redirect(url_for('hod.academic_structure'))
+
+
+# =====================================================================
+# AUTOMATIC SEMESTER PROGRESSION DASHBOARD
+# =====================================================================
+
+def _check_program_hod_scope(program):
+    if current_user.role == 'admin':
+        return True
+    dept = get_hod_department(current_user)
+    return bool(dept and program and program.department_id == dept.id)
+
+
+@hod_bp.route('/progression-dashboard')
+@login_required
+@role_required('hod', 'admin')
+def progression_dashboard():
+    dept = get_hod_department(current_user)
+    if current_user.role == 'admin':
+        programs = Program.query.filter_by(is_active=True).order_by(Program.name.asc()).all()
+        classes = Class.query.filter_by(is_active=True).order_by(Class.name.asc()).all()
+    else:
+        programs = Program.query.filter_by(department_id=dept.id, is_active=True).order_by(Program.name.asc()).all() if dept else []
+        classes = Class.query.filter_by(department_id=dept.id, is_active=True).order_by(Class.name.asc()).all() if dept else []
+
+    prog_ids = [p.id for p in programs] or [0]
+    cohorts = AdmissionCohort.query.filter(AdmissionCohort.program_id.in_(prog_ids)).order_by(AdmissionCohort.admission_year.desc()).all()
+    academic_years = AcademicYear.query.order_by(AcademicYear.name.desc()).all()
+
+    schedules = SemesterTransitionSchedule.query.filter(
+        SemesterTransitionSchedule.program_id.in_(prog_ids)
+    ).order_by(SemesterTransitionSchedule.scheduled_date.asc(), SemesterTransitionSchedule.id.desc()).all()
+
+    scheduled_list = [s for s in schedules if s.status in ('SCHEDULED', 'PAUSED', 'FAILED')]
+    completed_list = [s for s in schedules if s.status == 'COMPLETED']
+    pending_approvals = [s for s in schedules if s.status == 'SCHEDULED' and s.requires_approval and not s.is_approved]
+
+    previews = {s.id: preview_scheduled_transition(s) for s in scheduled_list}
+
+    sched_ids = [s.id for s in schedules] or [0]
+    exceptions = ProgressionException.query.filter(
+        ProgressionException.schedule_id.in_(sched_ids)
+    ).order_by(ProgressionException.created_at.desc()).all()
+    pending_exceptions = [e for e in exceptions if e.status == 'PENDING_REVIEW']
+
+    job_runs = SchedulerJobRun.query.order_by(SchedulerJobRun.started_at.desc()).limit(15).all()
+
+    return render_template(
+        'hod/progression_dashboard.html',
+        dept=dept,
+        programs=programs,
+        cohorts=cohorts,
+        academic_years=academic_years,
+        classes=classes,
+        scheduled_list=scheduled_list,
+        completed_list=completed_list,
+        pending_approvals=pending_approvals,
+        previews=previews,
+        exceptions=exceptions,
+        pending_exceptions=pending_exceptions,
+        job_runs=job_runs,
+    )
+
+
+@hod_bp.route('/progression-dashboard/schedule', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def create_transition_schedule_route():
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.progression_dashboard'))
+
+    program_id = request.form.get('program_id', type=int)
+    program = Program.query.get_or_404(program_id)
+    if not _check_program_hod_scope(program):
+        abort(403)
+
+    sched_date_str = request.form.get('scheduled_date', '').strip()
+    sched_date = None
+    if sched_date_str:
+        try:
+            sched_date = datetime.strptime(sched_date_str, '%Y-%m-%d').date()
+        except ValueError:
+            flash('Invalid scheduled date format (expected YYYY-MM-DD).', 'error')
+            return redirect(url_for('hod.progression_dashboard'))
+
+    ok, msg, _ = schedule_semester_transition(
+        program_id=program_id,
+        cohort_id=request.form.get('cohort_id', type=int),
+        from_academic_year_id=request.form.get('from_academic_year_id', type=int),
+        from_year_of_study=request.form.get('from_year_of_study', type=int),
+        from_semester_number=request.form.get('from_semester_number', type=int),
+        to_academic_year_id=request.form.get('to_academic_year_id', type=int),
+        to_year_of_study=request.form.get('to_year_of_study', type=int),
+        to_semester_number=request.form.get('to_semester_number', type=int),
+        scheduled_date=sched_date,
+        target_class_id=request.form.get('target_class_id', type=int),
+        auto_execute=request.form.get('auto_execute') == 'on',
+        requires_approval=request.form.get('requires_approval') == 'on',
+        created_by_id=current_user.id,
+    )
+    flash(msg, 'success' if ok else 'error')
+    return redirect(url_for('hod.progression_dashboard'))
+
+
+@hod_bp.route('/progression-dashboard/<int:schedule_id>/preview')
+@login_required
+@role_required('hod', 'admin')
+def preview_transition_route(schedule_id):
+    sched = SemesterTransitionSchedule.query.get_or_404(schedule_id)
+    if not _check_program_hod_scope(sched.program):
+        abort(403)
+    return jsonify(preview_scheduled_transition(sched))
+
+
+@hod_bp.route('/progression-dashboard/<int:schedule_id>/approve', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def approve_transition_route(schedule_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.progression_dashboard'))
+
+    sched = SemesterTransitionSchedule.query.get_or_404(schedule_id)
+    if not _check_program_hod_scope(sched.program):
+        abort(403)
+
+    sched.is_approved = True
+    sched.approved_by_id = current_user.id
+    sched.approved_at = datetime.utcnow()
+    if sched.status == 'PAUSED':
+        sched.status = 'SCHEDULED'
+    db.session.commit()
+    flash(f'Transition schedule #{sched.id} approved.', 'success')
+    return redirect(url_for('hod.progression_dashboard'))
+
+
+@hod_bp.route('/progression-dashboard/<int:schedule_id>/pause', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def pause_transition_route(schedule_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.progression_dashboard'))
+
+    sched = SemesterTransitionSchedule.query.get_or_404(schedule_id)
+    if not _check_program_hod_scope(sched.program):
+        abort(403)
+
+    if sched.status == 'COMPLETED':
+        flash('Completed transitions cannot be paused.', 'warning')
+    elif sched.status == 'PAUSED':
+        sched.status = 'SCHEDULED'
+        db.session.commit()
+        flash(f'Transition schedule #{sched.id} resumed.', 'success')
+    else:
+        sched.status = 'PAUSED'
+        db.session.commit()
+        flash(f'Transition schedule #{sched.id} paused.', 'info')
+    return redirect(url_for('hod.progression_dashboard'))
+
+
+@hod_bp.route('/progression-dashboard/<int:schedule_id>/execute', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def execute_transition_route(schedule_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.progression_dashboard'))
+
+    sched = SemesterTransitionSchedule.query.get_or_404(schedule_id)
+    if not _check_program_hod_scope(sched.program):
+        abort(403)
+
+    success, msg, _ = execute_semester_transition(sched.id, actor_id=current_user.id, force_manual=True)
+    flash(msg, 'success' if success else 'error')
+    return redirect(url_for('hod.progression_dashboard'))
+
+
+@hod_bp.route('/progression-dashboard/exceptions/<int:exc_id>/resolve', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def resolve_exception_route(exc_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.progression_dashboard'))
+
+    exc = ProgressionException.query.get_or_404(exc_id)
+    if not _check_program_hod_scope(exc.schedule.program):
+        abort(403)
+
+    decision = request.form.get('decision', '').strip()
+    notes = request.form.get('notes', '').strip()
+    target_class_id = request.form.get('target_class_id', type=int)
+
+    success, msg = resolve_progression_exception(
+        exception_id=exc.id,
+        decision=decision,
+        actor_id=current_user.id,
+        target_class_id=target_class_id,
+        notes=notes,
+    )
+    flash(msg, 'success' if success else 'error')
+    return redirect(url_for('hod.progression_dashboard'))
+
+
+@hod_bp.route('/progression-dashboard/run-scheduler-now', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def run_scheduler_now_route():
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.progression_dashboard'))
+
+    job_id = run_due_semester_transitions(current_app._get_current_object())
+    flash(f'Scheduler run #{job_id} completed.', 'success')
+    return redirect(url_for('hod.progression_dashboard'))
+
 
 
 

@@ -174,6 +174,16 @@ def create_app():
         except Exception as e:
             print(f"[DB INIT] Migration runner notice: {e}")
 
+    @app.cli.command('run-semester-transitions')
+    def run_semester_transitions_cli():
+        """Execute all due automatic semester transitions."""
+        from utils.semester_progression_service import run_due_semester_transitions
+        job_id = run_due_semester_transitions(app)
+        print(f"Completed semester progression scheduler tick (SchedulerJobRun #{job_id}).")
+
+    from utils.scheduler import start_semester_scheduler
+    start_semester_scheduler(app)
+
     return app
 
 if __name__ == '__main__':

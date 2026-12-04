@@ -195,7 +195,8 @@ def offer_curriculum_to_division(curriculum, class_id, academic_year_id=None):
 
 
 def promote_students_authorized(student_ids, target_academic_year_id, target_semester_number,
-                                target_class_id=None, authorized_by_id=None, reason='Authorized semester promotion'):
+                                target_class_id=None, authorized_by_id=None, reason='Authorized semester promotion',
+                                override_eligibility=False):
     """
     Explicitly promotes selected students to the target semester / academic session.
     - Respects Program.progression_rule & max_backlogs_for_promotion.
@@ -218,19 +219,22 @@ def promote_students_authorized(student_ids, target_academic_year_id, target_sem
         if not curr_enr:
             blocked.append({'student_id': stu.id, 'name': stu.name, 'reason': 'No active enrollment found.'})
             continue
-        if curr_enr.enrollment_status == 'HOLD':
-            blocked.append({'student_id': stu.id, 'name': stu.name, 'reason': 'Student is currently on Academic HOLD.'})
-            continue
+        if not override_eligibility:
+            if curr_enr.enrollment_status == 'HOLD':
+                blocked.append({'student_id': stu.id, 'name': stu.name, 'reason': 'Student is currently on Academic HOLD.'})
+                continue
 
-        prog = curr_enr.program or (target_cls.program if target_cls else None)
-        backlogs = curr_enr.backlogs
-        if prog:
-            if prog.progression_rule == 'ALL_CLEAR' and len(backlogs) > 0:
-                blocked.append({'student_id': stu.id, 'name': stu.name, 'reason': f"ALL_CLEAR rule blocked promotion ({len(backlogs)} backlog(s))."})
-                continue
-            if prog.progression_rule == 'CREDIT_BASED' and len(backlogs) > (prog.max_backlogs_for_promotion or 0):
-                blocked.append({'student_id': stu.id, 'name': stu.name, 'reason': f"Backlogs ({len(backlogs)}) exceed max allowed ({prog.max_backlogs_for_promotion})."})
-                continue
+            prog = curr_enr.program or (target_cls.program if target_cls else None)
+            backlogs = curr_enr.backlogs
+            if prog:
+                if prog.progression_rule == 'ALL_CLEAR' and len(backlogs) > 0:
+                    blocked.append({'student_id': stu.id, 'name': stu.name, 'reason': f"ALL_CLEAR rule blocked promotion ({len(backlogs)} backlog(s))."})
+                    continue
+                if prog.progression_rule == 'CREDIT_BASED' and len(backlogs) > (prog.max_backlogs_for_promotion or 0):
+                    blocked.append({'student_id': stu.id, 'name': stu.name, 'reason': f"Backlogs ({len(backlogs)}) exceed max allowed ({prog.max_backlogs_for_promotion})."})
+                    continue
+        else:
+            prog = curr_enr.program or (target_cls.program if target_cls else None)
 
         if prog and int(target_semester_number) > (prog.total_semesters or 8):
             blocked.append({'student_id': stu.id, 'name': stu.name, 'reason': f"Target semester {target_semester_number} exceeds program total ({prog.total_semesters})."})

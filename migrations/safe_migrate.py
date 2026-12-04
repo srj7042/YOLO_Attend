@@ -135,6 +135,10 @@ def run_safe_migrations(app=None):
         _add_col_if_missing('practical_batch_configurations', 'academic_year_id', 'INTEGER')
         _add_col_if_missing('practical_batch_configurations', 'program_semester_id', 'INTEGER')
         _add_col_if_missing('practical_batch_configurations', 'course_offering_id', 'INTEGER')
+        _add_col_if_missing('program_semesters', 'next_semester_number', 'INTEGER')
+        _add_col_if_missing('program_semesters', 'next_academic_year_id', 'INTEGER')
+        _add_col_if_missing('program_semesters', 'auto_transition_enabled', 'BOOLEAN DEFAULT 0')
+        _add_col_if_missing('program_semesters', 'requires_approval', 'BOOLEAN DEFAULT 1')
 
         # 4. Check & Add 'department_id' to 'students' table
         if 'students' in existing_tables:
@@ -497,6 +501,9 @@ def rollback_hierarchy_migrations(app=None):
 
     with app.app_context():
         with db.engine.connect() as conn:
+            conn.execute(text("DROP TABLE IF EXISTS scheduler_job_runs"))
+            conn.execute(text("DROP TABLE IF EXISTS progression_exceptions"))
+            conn.execute(text("DROP TABLE IF EXISTS semester_transition_schedules"))
             conn.execute(text("DROP TABLE IF EXISTS cohort_semester_transition_logs"))
             conn.execute(text("DROP TABLE IF EXISTS cohort_semester_activations"))
             conn.execute(text("DROP TABLE IF EXISTS student_progression_logs"))

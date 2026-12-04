@@ -1,0 +1,349 @@
+{% extends "base.html" %}
+{% block title %}Automatic Semester Progression - SmartAttend{% endblock %}
+{% block page_title %}Automatic Semester Progression{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <h4 class="mb-1 fw-bold">Semester Progression &amp; Automation Dashboard</h4>
+    <p class="text-muted mb-0">
+      Configure scheduled semester transitions, review eligibility exceptions, approve rollovers, and audit background scheduler runs.
+    </p>
+  </div>
+  <form method="POST" action="{{ url_for('hod.run_scheduler_now_route') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="btn btn-outline-primary">
+      <i class="fas fa-play-circle me-1"></i> Run Scheduler Tick Now
+    </button>
+  </form>
+</div>
+
+<!-- KPI Summary Cards -->
+<div class="row g-3 mb-4">
+  <div class="col-md-3">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <div class="text-muted small text-uppercase fw-semibold">Scheduled / Active</div>
+        <div class="fs-2 fw-bold text-primary">{{ scheduled_list|length }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <div class="text-muted small text-uppercase fw-semibold">Pending Approvals</div>
+        <div class="fs-2 fw-bold text-warning">{{ pending_approvals|length }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <div class="text-muted small text-uppercase fw-semibold">Pending Exceptions</div>
+        <div class="fs-2 fw-bold text-danger">{{ pending_exceptions|length }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <div class="text-muted small text-uppercase fw-semibold">Completed Transitions</div>
+        <div class="fs-2 fw-bold text-success">{{ completed_list|length }}</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Schedule New Transition Form -->
+<div class="card shadow-sm border-0 mb-4">
+  <div class="card-header bg-white fw-bold">
+    <i class="fas fa-calendar-plus me-2 text-primary"></i> Schedule Semester Transition
+  </div>
+  <div class="card-body">
+    <form method="POST" action="{{ url_for('hod.create_transition_schedule_route') }}" class="row g-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="col-md-3">
+        <label class="form-label small fw-semibold">Program</label>
+        <select name="program_id" class="form-select form-select-sm" required>
+          {% for p in programs %}
+          <option value="{{ p.id }}">{{ p.code }} — {{ p.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small fw-semibold">Admission Cohort</label>
+        <select name="cohort_id" class="form-select form-select-sm" required>
+          {% for c in cohorts %}
+          <option value="{{ c.id }}">{{ c.code }} ({{ c.name }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">From Session</label>
+        <select name="from_academic_year_id" class="form-select form-select-sm" required>
+          {% for ay in academic_years %}
+          <option value="{{ ay.id }}">{{ ay.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">From Year of Study</label>
+        <input type="number" name="from_year_of_study" class="form-control form-control-sm" min="1" value="1" required>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">From Semester</label>
+        <input type="number" name="from_semester_number" class="form-control form-control-sm" min="1" value="1" required>
+      </div>
+
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">To Session</label>
+        <select name="to_academic_year_id" class="form-select form-select-sm">
+          {% for ay in academic_years %}
+          <option value="{{ ay.id }}">{{ ay.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">To Year of Study</label>
+        <input type="number" name="to_year_of_study" class="form-control form-control-sm" min="1" value="1">
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">To Semester</label>
+        <input type="number" name="to_semester_number" class="form-control form-control-sm" min="1" value="2">
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Target Division (Optional)</label>
+        <select name="target_class_id" class="form-select form-select-sm">
+          <option value="">Keep Current Division</option>
+          {% for cl in classes %}
+          <option value="{{ cl.id }}">{{ cl.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Scheduled Date</label>
+        <input type="date" name="scheduled_date" class="form-control form-control-sm" required>
+      </div>
+      <div class="col-md-2 d-flex flex-column justify-content-end">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="auto_execute" id="autoExecChk" checked>
+          <label class="form-check-label small" for="autoExecChk">Auto-Execute</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="requires_approval" id="reqAppChk" checked>
+          <label class="form-check-label small" for="reqAppChk">Requires Approval</label>
+        </div>
+      </div>
+      <div class="col-12 text-end">
+        <button type="submit" class="btn btn-primary btn-sm">
+          <i class="fas fa-plus me-1"></i> Create Schedule
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Scheduled / Pending Transitions -->
+<div class="card shadow-sm border-0 mb-4">
+  <div class="card-header bg-white fw-bold">
+    <i class="fas fa-clock me-2 text-warning"></i> Scheduled &amp; Pending Transitions
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>Program / Cohort</th>
+          <th>Transition</th>
+          <th>Scheduled Date</th>
+          <th>Eligibility Preview</th>
+          <th>Approval</th>
+          <th>Status</th>
+          <th class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in scheduled_list %}
+        {% set pv = previews.get(s.id, {}) %}
+        <tr>
+          <td>
+            <div class="fw-semibold">{{ s.program.code if s.program else s.program_id }}</div>
+            <div class="small text-muted">{{ s.cohort.code if s.cohort else s.cohort_id }}</div>
+          </td>
+          <td>
+            Y{{ s.from_year_of_study }} Sem {{ s.from_semester_number }}
+            <i class="fas fa-arrow-right mx-1 text-muted"></i>
+            Y{{ s.to_year_of_study }} Sem {{ s.to_semester_number }}
+            <div class="small text-muted">
+              {{ s.from_academic_year.name if s.from_academic_year else '' }} &rarr; {{ s.to_academic_year.name if s.to_academic_year else '' }}
+            </div>
+          </td>
+          <td>{{ s.scheduled_date.strftime('%Y-%m-%d') }}</td>
+          <td>
+            <span class="badge bg-success">{{ pv.get('eligible_count', 0) }} Eligible</span>
+            <span class="badge bg-danger">{{ pv.get('ineligible_count', 0) }} Ineligible</span>
+          </td>
+          <td>
+            {% if s.is_approved %}
+              <span class="badge bg-success">Approved</span>
+            {% elif s.requires_approval %}
+              <span class="badge bg-warning text-dark">Pending Approval</span>
+            {% else %}
+              <span class="badge bg-secondary">Auto-Approved</span>
+            {% endif %}
+          </td>
+          <td>
+            <span class="badge {% if s.status == 'FAILED' %}bg-danger{% elif s.status == 'PAUSED' %}bg-secondary{% else %}bg-primary{% endif %}">
+              {{ s.status }}
+            </span>
+            {% if s.last_error %}
+              <div class="small text-danger mt-1">{{ s.last_error[:80] }}</div>
+            {% endif %}
+          </td>
+          <td class="text-end">
+            {% if not s.is_approved %}
+            <form method="POST" action="{{ url_for('hod.approve_transition_route', schedule_id=s.id) }}" class="d-inline">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn btn-sm btn-outline-success">Approve</button>
+            </form>
+            {% endif %}
+            <form method="POST" action="{{ url_for('hod.pause_transition_route', schedule_id=s.id) }}" class="d-inline">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn btn-sm btn-outline-secondary">
+                {{ 'Resume' if s.status == 'PAUSED' else 'Pause' }}
+              </button>
+            </form>
+            <form method="POST" action="{{ url_for('hod.execute_transition_route', schedule_id=s.id) }}" class="d-inline">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn btn-sm btn-primary">Execute Now</button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-center text-muted py-3">No pending or scheduled transitions.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Progression Exceptions -->
+<div class="card shadow-sm border-0 mb-4">
+  <div class="card-header bg-white fw-bold">
+    <i class="fas fa-exclamation-triangle me-2 text-danger"></i> Eligibility Exceptions &amp; Review Queue
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>Student</th>
+          <th>Target Transition</th>
+          <th>Reason</th>
+          <th>Status</th>
+          <th>Review Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ex in exceptions %}
+        <tr>
+          <td>
+            <div class="fw-semibold">{{ ex.student.name if ex.student else ex.student_id }}</div>
+            <div class="small text-muted">{{ ex.student.roll_number if ex.student else '' }}</div>
+          </td>
+          <td>Sem {{ ex.schedule.from_semester_number }} &rarr; Sem {{ ex.schedule.to_semester_number }}</td>
+          <td class="small">{{ ex.reason }}</td>
+          <td>
+            <span class="badge {% if ex.status == 'PENDING_REVIEW' %}bg-warning text-dark{% elif ex.status == 'APPROVED_OVERRIDE' %}bg-success{% else %}bg-secondary{% endif %}">
+              {{ ex.status }}
+            </span>
+          </td>
+          <td>
+            {% if ex.status == 'PENDING_REVIEW' %}
+            <form method="POST" action="{{ url_for('hod.resolve_exception_route', exc_id=ex.id) }}" class="d-flex gap-2 align-items-center">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <input type="text" name="notes" class="form-control form-control-sm" placeholder="Review note" style="max-width: 160px;">
+              <button type="submit" name="decision" value="APPROVED_OVERRIDE" class="btn btn-sm btn-success">Override &amp; Promote</button>
+              <button type="submit" name="decision" value="DEFERRED" class="btn btn-sm btn-outline-secondary">Defer</button>
+              <button type="submit" name="decision" value="HELD" class="btn btn-sm btn-outline-danger">Hold</button>
+            </form>
+            {% else %}
+            <span class="small text-muted">{{ ex.resolution_notes or 'Resolved' }}</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center text-muted py-3">No progression exceptions recorded.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Completed Transitions & Scheduler Audit Log -->
+<div class="row g-4">
+  <div class="col-lg-6">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-header bg-white fw-bold">
+        <i class="fas fa-check-circle me-2 text-success"></i> Completed Transitions
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>Program / Cohort</th>
+              <th>Transition</th>
+              <th>Executed At</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for c in completed_list %}
+            <tr>
+              <td>{{ c.program.code if c.program else c.program_id }} / {{ c.cohort.code if c.cohort else c.cohort_id }}</td>
+              <td>Y{{ c.from_year_of_study }} S{{ c.from_semester_number }} &rarr; Y{{ c.to_year_of_study }} S{{ c.to_semester_number }}</td>
+              <td class="small">{{ c.executed_at.strftime('%Y-%m-%d %H:%M') if c.executed_at else '' }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3" class="text-center text-muted py-3">No completed transitions yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-header bg-white fw-bold">
+        <i class="fas fa-history me-2 text-info"></i> Background Scheduler Audit Log
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>Started</th>
+              <th>Status</th>
+              <th>Processed / Failed</th>
+              <th>Details</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for jr in job_runs %}
+            <tr>
+              <td class="small">{{ jr.started_at.strftime('%Y-%m-%d %H:%M') }}</td>
+              <td>
+                <span class="badge {% if jr.status == 'SUCCESS' %}bg-success{% elif jr.status == 'FAILED' %}bg-danger{% else %}bg-warning text-dark{% endif %}">
+                  {{ jr.status }}
+                </span>
+              </td>
+              <td class="small">{{ jr.processed_count }} / {{ jr.failed_count }}</td>
+              <td class="small text-muted">{{ (jr.details or '')[:80] }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="text-center text-muted py-3">No scheduler runs recorded yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

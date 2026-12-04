@@ -896,11 +896,15 @@ class ProgramSemester(db.Model):
     duration_weeks = db.Column(db.Integer, nullable=False, default=16)
     start_date = db.Column(db.Date, nullable=True)
     end_date = db.Column(db.Date, nullable=True)
+    next_semester_number = db.Column(db.Integer, nullable=True)
+    next_academic_year_id = db.Column(db.Integer, db.ForeignKey('academic_years.id', ondelete='SET NULL'), nullable=True)
+    auto_transition_enabled = db.Column(db.Boolean, default=True, nullable=False)
+    requires_approval = db.Column(db.Boolean, default=True, nullable=False)
     is_active = db.Column(db.Boolean, default=True, nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     program = db.relationship('Program', backref=db.backref('semesters', lazy=True, cascade='all, delete-orphan', order_by='ProgramSemester.semester_number.asc()'))
-    academic_year_ref = db.relationship('AcademicYear', backref=db.backref('program_semesters', lazy=True))
+    academic_year_ref = db.relationship('AcademicYear', foreign_keys=[academic_year_id], backref=db.backref('program_semesters', lazy=True))
 
     __table_args__ = (
         db.UniqueConstraint('program_id', 'academic_year_id', 'semester_number', name='uq_prog_ay_sem'),
@@ -1320,6 +1324,85 @@ class CohortSemesterTransitionLog(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     actor = db.relationship('User', foreign_keys=[actor_id])
+
+
+# =====================================================================
+# AUTOMATIC SEMESTER PROGRESSION SCHEDULES & EXCEPTIONS
+# =====================================================================
+
+class SemesterTransitionSchedule(db.Model):
+    __tablename__ = 'semester_transition_schedules'
+    id = db.Column(db.Integer, primary_key=True)
+    program_id = db.Column(db.Integer, db.ForeignKey('programs.id', ondelete='CASCADE'), nullable=False, index=True)
+    cohort_id = db.Column(db.Integer, db.ForeignKey('admission_cohorts.id', ondelete='CASCADE'), nullable=False, index=True)
+    from_academic_year_id = db.Column(db.Integer, db.ForeignKey('academic_years.id', ondelete='CASCADE'), nullable=False, index=True)
+    from_year_of_study = db.Column(db.Integer, nullable=False)
+    from_semester_number = db.Column(db.Integer, nullable=False)
+
+    to_academic_year_id = db.Column(db.Integer, db.ForeignKey('academic_years.id', ondelete='CASCADE'), nullable=False, index=True)
+    to_year_of_study = db.Column(db.Integer, nullable=False)
+    to_semester_number = db.Column(db.Integer, nullable=False)
+    target_class_id = db.Column(db.Integer, db.ForeignKey('classes.id', ondelete='SET NULL'), nullable=True)
+
+    scheduled_date = db.Column(db.Date, nullable=False, index=True)
+    auto_execute = db.Column(db.Boolean, default=True, nullable=False)
+    requires_approval = db.Column(db.Boolean, default=True, nullable=False)
+    is_approved = db.Column(db.Boolean, default=False, nullable=False)
+    approved_by_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    approved_at = db.Column(db.DateTime, nullable=True)
+
+    status = db.Column(db.String(30), default='SCHEDULED', nullable=False, index=True)  # 'SCHEDULED', 'PAUSED', 'COMPLETED', 'FAILED'
+    pre_notified_at = db.Column(db.DateTime, nullable=True)
+    executed_at = db.Column(db.DateTime, nullable=True)
+    retry_count = db.Column(db.Integer, default=0, nullable=False)
+    max_retries = db.Column(db.Integer, default=3, nullable=False)
+    last_error = db.Column(db.Text, nullable=True)
+    idempotency_key = db.Column(db.String(120), unique=True, nullable=False)
+
+    created_by_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    program = db.relationship('Program')
+    cohort = db.relationship('AdmissionCohort')
+    from_academic_year = db.relationship('AcademicYear', foreign_keys=[from_academic_year_id])
+    to_academic_year = db.relationship('AcademicYear', foreign_keys=[to_academic_year_id])
+    target_class = db.relationship('Class', foreign_keys=[target_class_id])
+    approved_by = db.relationship('User', foreign_keys=[approved_by_id])
+    created_by = db.relationship('User', foreign_keys=[created_by_id])
+    exceptions = db.relationship('ProgressionException', backref='schedule', lazy=True, cascade='all, delete-orphan')
+
+
+class ProgressionException(db.Model):
+    __tablename__ = 'progression_exceptions'
+    id = db.Column(db.Integer, primary_key=True)
+    schedule_id = db.Column(db.Integer, db.ForeignKey('semester_transition_schedules.id', ondelete='CASCADE'), nullable=False, index=True)
+    student_id = db.Column(db.Integer, db.ForeignKey('students.id', ondelete='CASCADE'), nullable=False, index=True)
+    enrollment_id = db.Column(db.Integer, db.ForeignKey('student_academic_enrollments.id', ondelete='SET NULL'), nullable=True)
+    reason = db.Column(db.String(300), nullable=False)
+    backlog_subjects_json = db.Column(db.Text, nullable=True)
+    status = db.Column(db.String(30), default='PENDING_REVIEW', nullable=False, index=True)  # 'PENDING_REVIEW', 'APPROVED_OVERRIDE', 'DEFERRED', 'HELD'
+    reviewed_by_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    reviewed_at = db.Column(db.DateTime, nullable=True)
+    resolution_notes = db.Column(db.String(300), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    student = db.relationship('Student')
+    enrollment = db.relationship('StudentAcademicEnrollment')
+    reviewed_by = db.relationship('User', foreign_keys=[reviewed_by_id])
+
+
+class SchedulerJobRun(db.Model):
+    __tablename__ = 'scheduler_job_runs'
+    id = db.Column(db.Integer, primary_key=True)
+    job_name = db.Column(db.String(80), nullable=False, index=True)
+    started_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    finished_at = db.Column(db.DateTime, nullable=True)
+    status = db.Column(db.String(20), default='RUNNING', nullable=False)  # 'RUNNING', 'SUCCESS', 'PARTIAL', 'FAILED'
+    processed_count = db.Column(db.Integer, default=0, nullable=False)
+    failed_count = db.Column(db.Integer, default=0, nullable=False)
+    details = db.Column(db.Text, nullable=True)
+
 
 
 
