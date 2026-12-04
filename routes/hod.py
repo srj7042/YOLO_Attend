@@ -412,7 +412,7 @@ def class_detail(class_id):
     elif status_filter == 'Not Trained':
         sq = sq.filter(or_(Student.training_status == 'Not Trained', Student.training_status.is_(None)))
 
-    sq = sq.order_by(Student.roll_number.asc(), Student.name.asc())
+    sq = sq.order_by(func.lower(Student.name).asc(), Student.roll_number.asc())
     students_paginated = sq.paginate(page=page, per_page=25, error_out=False)
 
     # Class teacher
@@ -964,7 +964,7 @@ def student_verification():
     if status_filter:
         q = q.filter(PendingStudent.status == status_filter)
 
-    pending_list = q.order_by(PendingStudent.created_at.desc()).all()
+    pending_list = q.order_by(func.lower(PendingStudent.name).asc()).all()
 
     return render_template(
         'hod/student_verification.html',
@@ -1236,7 +1236,7 @@ def training_status():
     if class_id_filter:
         q = q.filter(Student.class_id == class_id_filter)
 
-    all_dept_students = q.all()
+    all_dept_students = q.order_by(func.lower(Student.name).asc()).all()
 
     # Calculate status counts for the selected scope
     trained_count = sum(1 for s in all_dept_students if s.status_label == 'Trained')

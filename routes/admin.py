@@ -88,7 +88,7 @@ def dashboard():
         ).count()
         branch_counts[d.code] = count
 
-    recent_students_raw = Student.query.order_by(Student.created_at.desc()).limit(10).all()
+    recent_students_raw = Student.query.order_by(func.lower(Student.name).asc()).limit(10).all()
     recent_students_list = []
     for s in recent_students_raw:
         total_att = AttendanceRecord.query.filter_by(student_id=s.id).count()
@@ -516,15 +516,15 @@ def student_registration():
     dept_id = request.args.get('dept_id', type=int)
     classes = Class.query.order_by(func.lower(Class.name).asc(), Class.year.asc(), func.lower(Class.section).asc()).all()
     departments = Department.query.order_by(func.lower(Department.name).asc()).all()
-    pending_students = PendingStudent.query.filter_by(status='pending').order_by(PendingStudent.created_at.desc()).all()
+    pending_students = PendingStudent.query.filter_by(status='pending').order_by(func.lower(PendingStudent.name).asc()).all()
 
     verified_q = Student.query
     if dept_id:
         class_ids_in_dept = [c.id for c in classes if c.department_id == dept_id]
         verified_q = verified_q.filter(or_(Student.department_id == dept_id, Student.class_id.in_(class_ids_in_dept or [0])))
 
-    verified_students = verified_q.order_by(Student.created_at.desc()).all()
-    rejected_students = PendingStudent.query.filter_by(status='rejected').order_by(PendingStudent.verified_at.desc()).all()
+    verified_students = verified_q.order_by(func.lower(Student.name).asc()).all()
+    rejected_students = PendingStudent.query.filter_by(status='rejected').order_by(func.lower(PendingStudent.name).asc()).all()
 
     pending_count = len(pending_students)
     verified_count = len(verified_students)
@@ -1236,7 +1236,7 @@ def get_subjects(class_id):
 @login_required
 @admin_required
 def get_students_data(class_id, subject_id):
-    students = Student.query.filter_by(class_id=class_id).order_by(Student.student_id).all()
+    students = Student.query.filter_by(class_id=class_id).order_by(func.lower(Student.name).asc(), Student.student_id.asc()).all()
     result = []
     for s in students:
         total = AttendanceRecord.query.filter_by(student_id=s.id, subject_id=subject_id).count()
@@ -1261,7 +1261,7 @@ def export_division_students(class_id, subject_id):
     from flask import send_file
     subject = Subject.query.get_or_404(subject_id)
     cls = Class.query.get_or_404(class_id)
-    students = Student.query.filter_by(class_id=class_id).order_by(Student.student_id).all()
+    students = Student.query.filter_by(class_id=class_id).order_by(func.lower(Student.name).asc(), Student.student_id.asc()).all()
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(['Student ID', 'Roll No', 'Name', 'Email', 'Present', 'Absent', 'Total', 'Attendance %'])

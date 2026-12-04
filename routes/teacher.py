@@ -241,7 +241,7 @@ def classes(subject_id=None):
         return redirect(url_for('teacher.classes', subject_id=subjects[0].id))
 
     subject = Subject.query.get_or_404(subject_id) if subject_id else None
-    students = Student.query.filter_by(class_id=subject.class_id).order_by(Student.student_id).all() if subject else []
+    students = Student.query.filter_by(class_id=subject.class_id).order_by(func.lower(Student.name).asc()).all() if subject else []
     
     # Calculate attendance percentages for each student in this subject
     student_data = []
@@ -1966,7 +1966,7 @@ def defaulters(subject_id):
     - Submits provisional draft list to HOD for final detention approval and exam barring.
     """
     subject = Subject.query.get_or_404(subject_id)
-    students = Student.query.filter_by(class_id=subject.class_id).order_by(Student.roll_number.asc()).all()
+    students = Student.query.filter_by(class_id=subject.class_id).order_by(func.lower(Student.name).asc()).all()
 
     # Calculate live stats
     student_records = []
@@ -2061,7 +2061,7 @@ def monthly_register(subject_id):
     days_range = list(range(1, num_days + 1))
 
     # Fetch enrolled students
-    students = Student.query.filter_by(class_id=subject.class_id).order_by(Student.roll_number.asc()).all()
+    students = Student.query.filter_by(class_id=subject.class_id).order_by(func.lower(Student.name).asc()).all()
 
     # Fetch attendance records in this month
     start_date = date(year, month, 1)

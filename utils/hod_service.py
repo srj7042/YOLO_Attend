@@ -572,8 +572,8 @@ def search_students_scoped(dept_id=None, query_str=None, academic_year=None, cla
                 )
             )
 
-    # Order predictably by Roll Number then Name
-    q = q.order_by(Student.roll_number.asc(), Student.name.asc())
+    # Order alphabetically by Name then Roll Number
+    q = q.order_by(func.lower(Student.name).asc(), Student.roll_number.asc())
 
     total_count = q.count()
     pagination = q.paginate(page=page, per_page=per_page, error_out=False)
