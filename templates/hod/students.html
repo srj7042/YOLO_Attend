@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Department Students Directory — {{ dept.name }} — SmartAttend{% endblock %}
+{% block title %}Students Directory — All Branches — SmartAttend{% endblock %}
 
 {% block content %}
 <style>
@@ -9,8 +9,62 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 16px;
-  margin-bottom: 24px;
+  margin-bottom: 20px;
 }
+.branch-pills-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.branch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  background: var(--bg1);
+  color: var(--t1);
+  border: 1px solid var(--b0);
+  transition: all 0.15s ease;
+}
+.branch-chip:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+.branch-chip.active {
+  background: var(--brand);
+  color: #fff;
+  border-color: var(--brand);
+}
+.branch-chip .chip-count {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(0,0,0,0.07);
+}
+.branch-chip.active .chip-count {
+  background: rgba(255,255,255,0.22);
+  color: #fff;
+}
+.branch-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
+.branch-badge-aiml { background: rgba(91,45,142,0.12); color: #5B2D8E; }
+.branch-badge-coe  { background: rgba(37,99,235,0.12); color: #2563EB; }
+.branch-badge-it   { background: rgba(45,168,79,0.12); color: #1E873B; }
+.branch-badge-ai   { background: rgba(230,126,34,0.12); color: #C05600; }
+.branch-badge-entc { background: rgba(225,37,27,0.12); color: #C51F16; }
+.branch-badge-gen  { background: rgba(15,32,76,0.1); color: #0F204C; }
 .filters-bar {
   background: var(--bg1);
   border: 1px solid var(--b0);
@@ -36,23 +90,52 @@
 <div class="page-header-box fu fu1">
   <div>
     <h1 style="font-family: var(--font-heading); font-size: 28px; font-weight: 800; color: var(--t0); margin-bottom: 4px;">
-      Department Students Directory
+      Students Directory
     </h1>
     <p style="font-size: 14px; color: var(--t2);">
       <i class="fas fa-user-graduate" style="color: var(--brand); margin-right: 6px;"></i>
-      Department of {{ dept.name }} &bull; <strong>{{ total_count }}</strong> enrolled student{% if total_count != 1 %}s{% endif %}
+      {% if selected_branch %}
+        Branch: <strong>{{ selected_branch|upper }}</strong>
+      {% else %}
+        All Branches &amp; Departments
+      {% endif %}
+      &bull; <strong>{{ total_count }}</strong> enrolled student{% if total_count != 1 %}s{% endif %}
     </p>
   </div>
+</div>
+
+<!-- Quick Branch Filter Pills -->
+<div class="branch-pills-bar fu fu1">
+  <a href="{{ url_for('hod.students', q=search_query, year=selected_year, status=selected_status) }}"
+     class="branch-chip {% if not selected_branch %}active{% endif %}">
+    <span>All Branches</span>
+    <span class="chip-count">{{ all_students_total }}</span>
+  </a>
+  {% for d in departments %}
+  <a href="{{ url_for('hod.students', branch=d.code, q=search_query, year=selected_year, status=selected_status) }}"
+     class="branch-chip {% if selected_branch and selected_branch|lower == d.code|lower %}active{% endif %}">
+    <span>{{ d.code }}</span>
+    <span class="chip-count">{{ branch_counts.get(d.code, 0) }}</span>
+  </a>
+  {% endfor %}
 </div>
 
 <!-- Filters Bar -->
 <div class="filters-bar fu fu2">
   <form method="GET" action="{{ url_for('hod.students') }}" style="display: flex; align-items: center; justify-content: space-between; width: 100%; flex-wrap: wrap; gap: 12px;">
     <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-      <input type="text" name="q" value="{{ search_query }}" placeholder="Search name, roll, reg no..." class="fc" style="width: 220px; padding: 8px 12px; font-size: 13px;">
+      <input type="text" name="q" value="{{ search_query }}" placeholder="Search name, roll, reg no..." class="fc" style="width: 210px; padding: 8px 12px; font-size: 13px;">
+
+      <!-- Branch / Department -->
+      <select name="branch" class="fc" style="width: 190px; padding: 8px 12px; font-size: 13px;">
+        <option value="">All Branches</option>
+        {% for d in departments %}
+        <option value="{{ d.code }}" {% if selected_branch and selected_branch|lower == d.code|lower %}selected{% endif %}>{{ d.code }} - {{ d.name }}</option>
+        {% endfor %}
+      </select>
 
       <!-- Academic Year -->
-      <select name="year" class="fc" style="width: 140px; padding: 8px 12px; font-size: 13px;" onchange="this.form.submit()">
+      <select name="year" class="fc" style="width: 130px; padding: 8px 12px; font-size: 13px;">
         <option value="">All Years</option>
         {% for y in available_years %}
         <option value="{{ y }}" {% if selected_year == y %}selected{% endif %}>Year {{ y }}</option>
@@ -60,7 +143,7 @@
       </select>
 
       <!-- Class / Division -->
-      <select name="class_id" class="fc" style="width: 170px; padding: 8px 12px; font-size: 13px;" onchange="this.form.submit()">
+      <select name="class_id" class="fc" style="width: 190px; padding: 8px 12px; font-size: 13px;">
         <option value="">All Divisions</option>
         {% for c in classes %}
         <option value="{{ c.id }}" {% if selected_class_id == c.id %}selected{% endif %}>{{ c.full_name }}</option>
@@ -68,19 +151,21 @@
       </select>
 
       <!-- AI Training Status -->
-      <select name="status" class="fc" style="width: 150px; padding: 8px 12px; font-size: 13px;" onchange="this.form.submit()">
+      <select name="status" class="fc" style="width: 145px; padding: 8px 12px; font-size: 13px;">
         <option value="">All AI Statuses</option>
         <option value="Trained" {% if selected_status == 'Trained' %}selected{% endif %}>Trained</option>
         <option value="Training" {% if selected_status == 'Training' %}selected{% endif %}>Training</option>
         <option value="Not Trained" {% if selected_status == 'Not Trained' %}selected{% endif %}>Not Trained</option>
       </select>
 
-      <button type="submit" class="btn bp btn-sm"><i class="fas fa-search"></i> Search</button>
+      <button type="submit" class="btn bp btn-sm" id="hodFilterBtn">
+        <i class="fas fa-filter"></i> Filter
+      </button>
     </div>
 
     <div>
-      {% if search_query or selected_year or selected_class_id or selected_status %}
-      <a href="{{ url_for('hod.students') }}" class="btn bs btn-sm">
+      {% if search_query or selected_branch or selected_year or selected_class_id or selected_status %}
+      <a href="{{ url_for('hod.students') }}" class="btn bs btn-sm" id="hodResetFilterBtn">
         <i class="fas fa-rotate-left"></i> Reset
       </a>
       {% endif %}
@@ -98,13 +183,16 @@
           <th>Roll No</th>
           <th>Student Information</th>
           <th>Registration ID</th>
-          <th>Class & Division</th>
+          <th>Branch</th>
+          <th>Class &amp; Division</th>
           <th>Contact</th>
           <th>AI Facial Biometrics</th>
         </tr>
       </thead>
       <tbody>
         {% for s in students %}
+        {% set b_code = s.department_code %}
+        {% set b_low = b_code|lower %}
         <tr>
           <td><strong style="font-family: var(--font-mono); font-size: 14px;">{{ s.roll_number or '—' }}</strong></td>
           <td>
@@ -118,11 +206,16 @@
               {% endif %}
               <div>
                 <div style="font-weight: 700; color: var(--t0);">{{ s.name }}</div>
-                <div style="font-size: 11px; color: var(--t2);">{{ s.branch or dept.code }}</div>
+                <div style="font-size: 11px; color: var(--t2);">{{ s.effective_department_name }}</div>
               </div>
             </div>
           </td>
           <td><code>{{ s.registration_number or s.student_id or 'N/A' }}</code></td>
+          <td>
+            <span class="branch-badge {% if b_low == 'aiml' %}branch-badge-aiml{% elif b_low in ['coe', 'cse', 'comp', 'computer'] %}branch-badge-coe{% elif b_low == 'it' %}branch-badge-it{% elif b_low == 'ai' %}branch-badge-ai{% elif b_low == 'entc' %}branch-badge-entc{% else %}branch-badge-gen{% endif %}">
+              {{ b_code }}
+            </span>
+          </td>
           <td>
             {% if s.class_ref %}
             <a href="{{ url_for('hod.class_detail', class_id=s.class_ref.id) }}" style="text-decoration: none; color: var(--brand); font-weight: 600;">
@@ -160,12 +253,12 @@
     </div>
     <div style="display: flex; gap: 6px;">
       {% if pagination.has_prev %}
-      <a href="{{ url_for('hod.students', page=pagination.prev_num, q=search_query, year=selected_year, class_id=selected_class_id, status=selected_status) }}" class="btn bs btn-sm">
+      <a href="{{ url_for('hod.students', page=pagination.prev_num, q=search_query, branch=selected_branch, year=selected_year, class_id=selected_class_id, status=selected_status) }}" class="btn bs btn-sm">
         <i class="fas fa-chevron-left"></i> Prev
       </a>
       {% endif %}
       {% if pagination.has_next %}
-      <a href="{{ url_for('hod.students', page=pagination.next_num, q=search_query, year=selected_year, class_id=selected_class_id, status=selected_status) }}" class="btn bs btn-sm">
+      <a href="{{ url_for('hod.students', page=pagination.next_num, q=search_query, branch=selected_branch, year=selected_year, class_id=selected_class_id, status=selected_status) }}" class="btn bs btn-sm">
         Next <i class="fas fa-chevron-right"></i>
       </a>
       {% endif %}
@@ -176,7 +269,7 @@
   {% else %}
   <div style="text-align: center; padding: 50px 20px; color: var(--t2);">
     <i class="fas fa-users-slash" style="font-size: 32px; margin-bottom: 12px; display: block; opacity: 0.5;"></i>
-    No enrolled students found matching the selected filters in {{ dept.name }}.
+    No enrolled students found matching the selected filters{% if selected_branch %} in {{ selected_branch|upper }}{% endif %}.
   </div>
   {% endif %}
 </div>

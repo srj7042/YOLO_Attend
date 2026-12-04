@@ -864,33 +864,67 @@ def students():
 
     page = request.args.get('page', 1, type=int)
     search_query = request.args.get('q', '').strip()
+    branch_filter = request.args.get('branch', '').strip()
     year_filter = request.args.get('year', type=int)
     class_id_filter = request.args.get('class_id', type=int)
     training_status = request.args.get('status', '').strip()
 
     pagination, total_count = search_students_scoped(
-        dept_id=dept.id,
+        dept_id=None,
         query_str=search_query,
         academic_year=year_filter,
         class_id=class_id_filter,
+        branch=branch_filter,
         training_status=training_status,
         page=page,
         per_page=20
     )
 
-    # Filter dropdown options
-    classes = Class.query.filter_by(department_id=dept.id).order_by(Class.year.asc(), Class.section.asc()).all()
-    available_years = sorted(list({c.year for c in classes if c.year is not None}))
+    departments = Department.query.order_by(Department.name.asc()).all()
+
+    # Compute per-branch student counts across all departments
+    branch_counts = {}
+    for d in departments:
+        aliases = [d.code.lower(), d.name.lower()]
+        if d.code.lower() in ('coe', 'cse', 'comp'):
+            aliases.extend(['coe', 'cse', 'comp', 'computer', 'computer engineering', 'computer science'])
+        cnt = Student.query.join(Class, Student.class_id == Class.id).filter(
+            or_(
+                Student.department_id == d.id,
+                Class.department_id == d.id,
+                func.lower(Student.branch).in_(aliases)
+            )
+        ).count()
+        branch_counts[d.code] = cnt
+    all_students_total = Student.query.count()
+
+    # Filter dropdown options for classes (scoped to selected branch if any, else all)
+    classes_q = Class.query
+    if branch_filter:
+        sel_dept = Department.query.filter(
+            or_(
+                func.lower(Department.code) == branch_filter.lower(),
+                func.lower(Department.name) == branch_filter.lower()
+            )
+        ).first()
+        if sel_dept:
+            classes_q = classes_q.filter_by(department_id=sel_dept.id)
+    classes = classes_q.order_by(Class.name.asc(), Class.year.asc(), Class.section.asc()).all()
+    available_years = sorted(list({c.year for c in Class.query.all() if c.year is not None}))
 
     return render_template(
         'hod/students.html',
         dept=dept,
+        departments=departments,
+        branch_counts=branch_counts,
+        all_students_total=all_students_total,
         students=pagination.items if pagination else [],
         pagination=pagination,
         total_count=total_count,
         classes=classes,
         available_years=available_years,
         search_query=search_query,
+        selected_branch=branch_filter,
         selected_year=year_filter,
         selected_class_id=class_id_filter,
         selected_status=training_status

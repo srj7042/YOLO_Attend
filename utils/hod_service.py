@@ -478,22 +478,26 @@ def deactivate_subject_teacher_transaction(assignment_id, user):
         db.session.rollback()
         return False, f"Database transaction failed: {str(e)}"
 
-def search_students_scoped(dept_id, query_str=None, academic_year=None, class_id=None, branch=None, training_status=None, page=1, per_page=20):
+def search_students_scoped(dept_id=None, query_str=None, academic_year=None, class_id=None, branch=None, training_status=None, page=1, per_page=20):
     """
-    Performs server-side parameterized student search strictly scoped to the department.
-    Guarantees no cross-department leakage.
+    Performs server-side parameterized student search.
+    If dept_id is provided, scopes strictly to that department.
+    If dept_id is None, searches across all departments/branches and supports branch filtering.
     Returns (pagination_obj, total_count).
     """
-    classes = Class.query.filter_by(department_id=dept_id).all()
-    class_ids = [c.id for c in classes]
+    q = Student.query.join(Class, Student.class_id == Class.id)
 
-    if not class_ids:
-        # No classes in department
-        return None, 0
-
-    q = Student.query.join(Class, Student.class_id == Class.id).filter(
-        Student.class_id.in_(class_ids)
-    )
+    if dept_id:
+        classes = Class.query.filter_by(department_id=dept_id).all()
+        class_ids = [c.id for c in classes]
+        if not class_ids:
+            return None, 0
+        q = q.filter(
+            or_(
+                Student.department_id == dept_id,
+                Student.class_id.in_(class_ids)
+            )
+        )
 
     if query_str and query_str.strip():
         term = f"%{query_str.strip().lower()}%"
@@ -517,13 +521,32 @@ def search_students_scoped(dept_id, query_str=None, academic_year=None, class_id
     if class_id:
         try:
             cid = int(class_id)
-            if cid in class_ids:
-                q = q.filter(Student.class_id == cid)
+            q = q.filter(Student.class_id == cid)
         except ValueError:
             pass
 
     if branch and branch.strip():
-        q = q.filter(func.lower(Student.branch).like(f"%{branch.strip().lower()}%"))
+        b_raw = branch.strip()
+        b_low = b_raw.lower()
+        dept_obj = Department.query.filter(
+            or_(
+                func.lower(Department.code) == b_low,
+                func.lower(Department.name) == b_low
+            )
+        ).first()
+        if dept_obj:
+            branch_aliases = [dept_obj.code.lower(), dept_obj.name.lower()]
+            if dept_obj.code.lower() in ('coe', 'cse', 'comp'):
+                branch_aliases.extend(['coe', 'cse', 'comp', 'computer', 'computer engineering', 'computer science'])
+            q = q.filter(
+                or_(
+                    Student.department_id == dept_obj.id,
+                    Class.department_id == dept_obj.id,
+                    func.lower(Student.branch).in_(branch_aliases)
+                )
+            )
+        else:
+            q = q.filter(func.lower(Student.branch) == b_low)
 
     if training_status and training_status.strip():
         ts = training_status.strip()
