@@ -665,7 +665,7 @@
         <option value="">All Branches</option>
         {% if departments %}
           {% for d in departments %}
-          <option value="{{ d.code|lower }}">{{ d.code }} - {{ d.name }}</option>
+          <option value="{{ d.code|lower }}">{{ d.name }} ({{ d.code }})</option>
           {% endfor %}
         {% else %}
           <option value="aiml">AIML</option>

@@ -247,7 +247,7 @@
         <select id="facultyDeptSelect" class="fc" onchange="onFacultyDeptSelectChange(this.value)" style="border-radius:10px; font-size:13px; height:40px; margin:0; width:100%; cursor:pointer;">
           <option value="">All Departments</option>
           {% for d in departments %}
-          <option value="{{ d.name }}">{{ d.code }} - {{ d.name }}</option>
+          <option value="{{ d.name }}">{{ d.name }} ({{ d.code }})</option>
           {% endfor %}
         </select>
       </div>
@@ -515,7 +515,7 @@
         <select name="department" class="fc" required>
           <option value="">Select Department...</option>
           {% for d in departments %}
-          <option value="{{ d.name }}">{{ d.code }} - {{ d.name }}</option>
+          <option value="{{ d.name }}">{{ d.name }} ({{ d.code }})</option>
           {% endfor %}
         </select>
       </div>

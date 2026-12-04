@@ -130,7 +130,7 @@
       <select name="branch" class="fc" style="width: 190px; padding: 8px 12px; font-size: 13px;">
         <option value="">All Branches</option>
         {% for d in departments %}
-        <option value="{{ d.code }}" {% if selected_branch and selected_branch|lower == d.code|lower %}selected{% endif %}>{{ d.code }} - {{ d.name }}</option>
+        <option value="{{ d.code }}" {% if selected_branch and selected_branch|lower == d.code|lower %}selected{% endif %}>{{ d.name }} ({{ d.code }})</option>
         {% endfor %}
       </select>
 

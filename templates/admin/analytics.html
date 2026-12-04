@@ -232,7 +232,7 @@
         <select name="department_id" class="filter-select" onchange="this.form.submit()">
           <option value="">All Departments</option>
           {% for d in departments %}
-          <option value="{{ d.id }}" {% if selected_department_id == d.id %}selected{% endif %}>{{ d.code }} - {{ d.name }}</option>
+          <option value="{{ d.id }}" {% if selected_department_id == d.id %}selected{% endif %}>{{ d.name }} ({{ d.code }})</option>
           {% endfor %}
         </select>
       </div>

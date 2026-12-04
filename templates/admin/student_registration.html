@@ -121,7 +121,7 @@
         <select id="pendingBranchFilter" class="fc" style="width: auto; padding: 7px 12px; font-size: 12px; cursor: pointer;" onchange="onPendingBranchSelectChange(this.value)">
           <option value="">All Branches / Depts</option>
           {% for d in departments %}
-          <option value="{{ d.code }}">{{ d.code }} - {{ d.name }}</option>
+          <option value="{{ d.code }}">{{ d.name }} ({{ d.code }})</option>
           {% endfor %}
         </select>
 
