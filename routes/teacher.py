@@ -6,7 +6,7 @@ from models import (
     ApprovalRequest, Department, ClassTeacherAssignment, SubjectTeacherAssignment,
     PhotoVerificationRequest, StudentPhotoSubmissionImage, PhotoReviewHistory,
     Notification, AuditLog, TimetableEntry, StudentDetentionStatus,
-    Curriculum, CurriculumCourse,
+    Curriculum, CurriculumCourse, CourseOffering, StudentAcademicEnrollment,
     PracticalBatchConfig, PracticalBatch, PracticalBatchStudent
 )
 from utils.batch_service import is_subject_practical_eligible, transfer_student_between_batches
@@ -825,6 +825,10 @@ def mark_attendance():
             
         att_date_obj = datetime.strptime(attendance_date, '%Y-%m-%d').date()
         alloc_ver = batch_obj.config.active_version if (batch_obj and batch_obj.config) else None
+        offering_obj = CourseOffering.query.filter_by(subject_id=subject_id, class_id=subject.class_id, is_active=True).first()
+        cls_obj = subject.class_ref
+        rec_ay_id = offering_obj.academic_year_id if offering_obj else (cls_obj.academic_year_id if cls_obj else None)
+        rec_sem = offering_obj.semester_number if offering_obj else (cls_obj.semester_number if cls_obj else None)
         for s in students:
             res = results.get(s.id, {'status': 'absent', 'confidence': 0.0})
             rec_q = AttendanceRecord.query.filter_by(student_id=s.id, subject_id=subject_id, date=att_date_obj)
@@ -844,6 +848,7 @@ def mark_attendance():
                 if lecture_time:
                     existing.time_slot = lecture_time
             else:
+                curr_enr = StudentAcademicEnrollment.query.filter_by(student_id=s.id, is_current=True).first()
                 db.session.add(AttendanceRecord(
                     student_id=s.id,
                     subject_id=subject_id,
@@ -854,7 +859,11 @@ def mark_attendance():
                     method='yolo' if not is_retry else 'yolo (deep)',
                     ai_confidence=res.get('confidence', 0.0),
                     batch_id=batch_obj.id if batch_obj else None,
-                    allocation_version=alloc_ver
+                    allocation_version=alloc_ver,
+                    enrollment_id=curr_enr.id if curr_enr else None,
+                    course_offering_id=offering_obj.id if offering_obj else None,
+                    academic_year_id=rec_ay_id,
+                    semester_number=rec_sem
                 ))
         db.session.commit()
         flash('Classroom images processed and attendance marked!' if not is_retry else 'Deep Scan completed with higher precision!', 'success')
@@ -934,6 +943,10 @@ def run_attendance_background_job(job_id, app, teacher_id, subject_id, att_date_
             progress_cb(90, "Recording results into database...")
             present_count = 0
             alloc_ver = batch_obj.config.active_version if (batch_obj and batch_obj.config) else None
+            offering_obj = CourseOffering.query.filter_by(subject_id=subject_id, class_id=subject.class_id, is_active=True).first()
+            cls_obj = subject.class_ref
+            rec_ay_id = offering_obj.academic_year_id if offering_obj else (cls_obj.academic_year_id if cls_obj else None)
+            rec_sem = offering_obj.semester_number if offering_obj else (cls_obj.semester_number if cls_obj else None)
             for s in students:
                 res = results.get(s.id, {'status': 'absent', 'confidence': 0.0})
                 if res['status'] == 'present':
@@ -955,6 +968,7 @@ def run_attendance_background_job(job_id, app, teacher_id, subject_id, att_date_
                     if lecture_time:
                         existing.time_slot = lecture_time
                 else:
+                    curr_enr = StudentAcademicEnrollment.query.filter_by(student_id=s.id, is_current=True).first()
                     db.session.add(AttendanceRecord(
                         student_id=s.id,
                         subject_id=subject_id,
@@ -965,7 +979,11 @@ def run_attendance_background_job(job_id, app, teacher_id, subject_id, att_date_
                         method='yolo' if not is_retry else 'yolo (deep)',
                         ai_confidence=res.get('confidence', 0.0),
                         batch_id=batch_obj.id if batch_obj else None,
-                        allocation_version=alloc_ver
+                        allocation_version=alloc_ver,
+                        enrollment_id=curr_enr.id if curr_enr else None,
+                        course_offering_id=offering_obj.id if offering_obj else None,
+                        academic_year_id=rec_ay_id,
+                        semester_number=rec_sem
                     ))
 
             db.session.commit()

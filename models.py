@@ -148,13 +148,25 @@ class AuditLog(db.Model):
 
 
 
+class Institution(db.Model):
+    __tablename__ = 'institutions'
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(200), unique=True, nullable=False)
+    code = db.Column(db.String(30), unique=True, nullable=False)
+    address = db.Column(db.String(255), nullable=True)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
 class Department(db.Model):
     __tablename__ = 'departments'
     id = db.Column(db.Integer, primary_key=True)
+    institution_id = db.Column(db.Integer, db.ForeignKey('institutions.id', ondelete='SET NULL'), nullable=True, index=True)
     name = db.Column(db.String(100), nullable=False)
     code = db.Column(db.String(20), unique=True, nullable=False)
-    year = db.Column(db.Integer, default=1)  # 1=FY, 2=SY, 3=TY, 4=BTech
+    year = db.Column(db.Integer, default=1)  # Legacy default year
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    institution = db.relationship('Institution', backref=db.backref('departments', lazy=True))
     classes = db.relationship('Class', backref='department', lazy=True, cascade="all, delete-orphan")
 
 
@@ -163,10 +175,20 @@ class Class(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(100), nullable=False)
     section = db.Column(db.String(10))
-    year = db.Column(db.Integer)
+    year = db.Column(db.Integer)  # Year of Study (1, 2, 3, 4...)
     department_id = db.Column(db.Integer, db.ForeignKey('departments.id'), nullable=False)
+    program_id = db.Column(db.Integer, db.ForeignKey('programs.id', ondelete='SET NULL'), nullable=True, index=True)
+    cohort_id = db.Column(db.Integer, db.ForeignKey('admission_cohorts.id', ondelete='SET NULL'), nullable=True, index=True)
+    academic_year_id = db.Column(db.Integer, db.ForeignKey('academic_years.id', ondelete='SET NULL'), nullable=True, index=True)
+    program_semester_id = db.Column(db.Integer, db.ForeignKey('program_semesters.id', ondelete='SET NULL'), nullable=True, index=True)
+    semester_number = db.Column(db.Integer, nullable=True)
     is_active = db.Column(db.Boolean, default=True, nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    program = db.relationship('Program', foreign_keys=[program_id])
+    cohort = db.relationship('AdmissionCohort', foreign_keys=[cohort_id])
+    academic_year_ref = db.relationship('AcademicYear', foreign_keys=[academic_year_id])
+    program_semester = db.relationship('ProgramSemester', foreign_keys=[program_semester_id])
 
     students = db.relationship('Student', backref='class_ref', lazy=True, cascade="all, delete-orphan")
     subjects = db.relationship('Subject', backref='class_ref', lazy=True, cascade="all, delete-orphan")
@@ -290,6 +312,7 @@ class Student(db.Model):
     branch = db.Column(db.String(50)) # 'AIML', 'Computer', 'IT'
     class_id = db.Column(db.Integer, db.ForeignKey('classes.id'), nullable=False)
     department_id = db.Column(db.Integer, db.ForeignKey('departments.id', ondelete='SET NULL'), nullable=True, index=True)
+    cohort_id = db.Column(db.Integer, db.ForeignKey('admission_cohorts.id', ondelete='SET NULL'), nullable=True, index=True)
     email = db.Column(db.String(120), unique=True)
     phone = db.Column(db.String(20), unique=True)
     address = db.Column(db.String(250))  # Full address field (City, State)
@@ -532,6 +555,10 @@ class AttendanceRecord(db.Model):
     topic_covered = db.Column(db.String(255), nullable=True)  # CyberVidya lecture topic recorded
     batch_id = db.Column(db.Integer, db.ForeignKey('practical_batches.id', ondelete='SET NULL'), nullable=True, index=True)
     allocation_version = db.Column(db.Integer, nullable=True)
+    enrollment_id = db.Column(db.Integer, db.ForeignKey('student_academic_enrollments.id', ondelete='SET NULL'), nullable=True, index=True)
+    course_offering_id = db.Column(db.Integer, db.ForeignKey('course_offerings.id', ondelete='SET NULL'), nullable=True, index=True)
+    academic_year_id = db.Column(db.Integer, db.ForeignKey('academic_years.id', ondelete='SET NULL'), nullable=True, index=True)
+    semester_number = db.Column(db.Integer, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     discrepancy_reports = db.relationship('DiscrepancyReport', backref='attendance', lazy=True, cascade="all, delete-orphan")
 
@@ -824,7 +851,11 @@ class Program(db.Model):
     code = db.Column(db.String(30), nullable=False)  # e.g., 'BTECH-AIML'
     name = db.Column(db.String(150), nullable=False)  # e.g., 'B.Tech in AI & Machine Learning'
     degree_type = db.Column(db.String(40), default='B.Tech')
-    duration_years = db.Column(db.Integer, default=4)
+    duration_years = db.Column(db.Integer, default=4, nullable=False)
+    total_semesters = db.Column(db.Integer, default=8, nullable=False)
+    semesters_per_year = db.Column(db.Integer, default=2, nullable=False)
+    progression_rule = db.Column(db.String(40), default='CREDIT_BASED', nullable=False)  # 'ALL_CLEAR', 'CREDIT_BASED', 'FLEXIBLE'
+    max_backlogs_for_promotion = db.Column(db.Integer, default=4, nullable=False)
     is_active = db.Column(db.Boolean, default=True, nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
@@ -832,6 +863,47 @@ class Program(db.Model):
 
     __table_args__ = (
         db.UniqueConstraint('department_id', 'code', name='uq_program_dept_code'),
+    )
+
+
+class AdmissionCohort(db.Model):
+    __tablename__ = 'admission_cohorts'
+    id = db.Column(db.Integer, primary_key=True)
+    program_id = db.Column(db.Integer, db.ForeignKey('programs.id', ondelete='CASCADE'), nullable=False, index=True)
+    code = db.Column(db.String(30), nullable=False)  # e.g., 'COHORT-2026'
+    name = db.Column(db.String(120), nullable=False)  # e.g., '2026 Admission Batch'
+    admission_year = db.Column(db.Integer, nullable=False)
+    expected_graduation_year = db.Column(db.Integer, nullable=True)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    program = db.relationship('Program', backref=db.backref('cohorts', lazy=True, cascade='all, delete-orphan'))
+
+    __table_args__ = (
+        db.UniqueConstraint('program_id', 'code', name='uq_cohort_prog_code'),
+    )
+
+
+class ProgramSemester(db.Model):
+    __tablename__ = 'program_semesters'
+    id = db.Column(db.Integer, primary_key=True)
+    program_id = db.Column(db.Integer, db.ForeignKey('programs.id', ondelete='CASCADE'), nullable=False, index=True)
+    academic_year_id = db.Column(db.Integer, db.ForeignKey('academic_years.id', ondelete='SET NULL'), nullable=True, index=True)
+    year_of_study = db.Column(db.Integer, nullable=False, default=1)
+    year_label = db.Column(db.String(50), nullable=False, default='First Year')
+    semester_number = db.Column(db.Integer, nullable=False, default=1)
+    semester_name = db.Column(db.String(60), nullable=False, default='Semester 1')
+    duration_weeks = db.Column(db.Integer, nullable=False, default=16)
+    start_date = db.Column(db.Date, nullable=True)
+    end_date = db.Column(db.Date, nullable=True)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    program = db.relationship('Program', backref=db.backref('semesters', lazy=True, cascade='all, delete-orphan', order_by='ProgramSemester.semester_number.asc()'))
+    academic_year_ref = db.relationship('AcademicYear', backref=db.backref('program_semesters', lazy=True))
+
+    __table_args__ = (
+        db.UniqueConstraint('program_id', 'academic_year_id', 'semester_number', name='uq_prog_ay_sem'),
     )
 
 
@@ -847,6 +919,7 @@ class Curriculum(db.Model):
     semester = db.Column(db.Integer, nullable=False, default=1)    # 1..8
     section = db.Column(db.String(20), nullable=True, default='All')  # 'All', 'A', 'B', etc.
     version = db.Column(db.Integer, nullable=False, default=1)
+    regulation = db.Column(db.String(60), nullable=False, default='R2024')
     title = db.Column(db.String(180), nullable=False)
     status = db.Column(db.String(20), nullable=False, default='Active', index=True)  # 'Draft', 'Active', 'Archived'
     is_archived = db.Column(db.Boolean, default=False, nullable=False, index=True)
@@ -985,6 +1058,9 @@ class PracticalBatchConfig(db.Model):
     department_id = db.Column(db.Integer, db.ForeignKey('departments.id', ondelete='CASCADE'), nullable=False, index=True)
     program_id = db.Column(db.Integer, db.ForeignKey('programs.id', ondelete='SET NULL'), nullable=True)
     academic_year_label = db.Column(db.String(30), nullable=False, default='2026-2027')
+    academic_year_id = db.Column(db.Integer, db.ForeignKey('academic_years.id', ondelete='SET NULL'), nullable=True, index=True)
+    program_semester_id = db.Column(db.Integer, db.ForeignKey('program_semesters.id', ondelete='SET NULL'), nullable=True, index=True)
+    course_offering_id = db.Column(db.Integer, db.ForeignKey('course_offerings.id', ondelete='SET NULL'), nullable=True, index=True)
     semester = db.Column(db.Integer, nullable=False, default=1)
     class_id = db.Column(db.Integer, db.ForeignKey('classes.id', ondelete='CASCADE'), nullable=False, index=True)
     subject_id = db.Column(db.Integer, db.ForeignKey('subjects.id', ondelete='CASCADE'), nullable=False, index=True)
@@ -1099,6 +1175,98 @@ class AllocationAuditLog(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     actor = db.relationship('User', foreign_keys=[actor_id])
+
+
+# =====================================================================
+# COURSE OFFERINGS & STUDENT ACADEMIC PROGRESSION MODELS
+# =====================================================================
+
+class CourseOffering(db.Model):
+    """
+    Maps a reusable CurriculumCourse to a specific Academic Session,
+    Program Semester, and Division/Section without duplicating the course definition.
+    """
+    __tablename__ = 'course_offerings'
+    id = db.Column(db.Integer, primary_key=True)
+    curriculum_course_id = db.Column(db.Integer, db.ForeignKey('curriculum_courses.id', ondelete='CASCADE'), nullable=False, index=True)
+    academic_year_id = db.Column(db.Integer, db.ForeignKey('academic_years.id', ondelete='CASCADE'), nullable=False, index=True)
+    program_semester_id = db.Column(db.Integer, db.ForeignKey('program_semesters.id', ondelete='SET NULL'), nullable=True, index=True)
+    class_id = db.Column(db.Integer, db.ForeignKey('classes.id', ondelete='CASCADE'), nullable=False, index=True)
+    subject_id = db.Column(db.Integer, db.ForeignKey('subjects.id', ondelete='SET NULL'), nullable=True, index=True)
+    semester_number = db.Column(db.Integer, nullable=False, default=1)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    curriculum_course = db.relationship('CurriculumCourse', backref=db.backref('offerings', lazy=True, cascade='all, delete-orphan'))
+    academic_year_ref = db.relationship('AcademicYear')
+    program_semester = db.relationship('ProgramSemester')
+    class_ref = db.relationship('Class', backref=db.backref('course_offerings', lazy=True, cascade='all, delete-orphan'))
+    subject = db.relationship('Subject', backref=db.backref('course_offerings', lazy=True))
+
+    __table_args__ = (
+        db.UniqueConstraint('curriculum_course_id', 'academic_year_id', 'class_id', 'semester_number', name='uq_offering_cc_ay_cls_sem'),
+    )
+
+
+class StudentAcademicEnrollment(db.Model):
+    """
+    Tracks a student's academic enrollment per cohort, session, year of study, semester, and division.
+    Previous semester rows are preserved (is_current=False, status='PROMOTED') on promotion/rollover.
+    """
+    __tablename__ = 'student_academic_enrollments'
+    id = db.Column(db.Integer, primary_key=True)
+    student_id = db.Column(db.Integer, db.ForeignKey('students.id', ondelete='CASCADE'), nullable=False, index=True)
+    program_id = db.Column(db.Integer, db.ForeignKey('programs.id', ondelete='SET NULL'), nullable=True, index=True)
+    cohort_id = db.Column(db.Integer, db.ForeignKey('admission_cohorts.id', ondelete='SET NULL'), nullable=True, index=True)
+    academic_year_id = db.Column(db.Integer, db.ForeignKey('academic_years.id', ondelete='SET NULL'), nullable=True, index=True)
+    program_semester_id = db.Column(db.Integer, db.ForeignKey('program_semesters.id', ondelete='SET NULL'), nullable=True, index=True)
+    class_id = db.Column(db.Integer, db.ForeignKey('classes.id', ondelete='SET NULL'), nullable=True, index=True)
+    year_of_study = db.Column(db.Integer, nullable=False, default=1)
+    semester_number = db.Column(db.Integer, nullable=False, default=1)
+    enrollment_status = db.Column(db.String(30), nullable=False, default='ACTIVE', index=True)  # 'ACTIVE', 'PROMOTED', 'HOLD', 'DETAINED', 'COMPLETED'
+    backlog_subjects_json = db.Column(db.Text, nullable=True)  # JSON list of failed/backlog course codes
+    is_current = db.Column(db.Boolean, default=True, nullable=False, index=True)
+    remarks = db.Column(db.String(255), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    student = db.relationship('Student', backref=db.backref('academic_enrollments', lazy=True, cascade='all, delete-orphan', order_by='StudentAcademicEnrollment.created_at.desc()'))
+    program = db.relationship('Program')
+    cohort = db.relationship('AdmissionCohort')
+    academic_year_ref = db.relationship('AcademicYear')
+    program_semester = db.relationship('ProgramSemester')
+    class_ref = db.relationship('Class')
+
+    @property
+    def backlogs(self):
+        if not self.backlog_subjects_json:
+            return []
+        try:
+            val = json.loads(self.backlog_subjects_json)
+            return val if isinstance(val, list) else []
+        except Exception:
+            return []
+
+
+class StudentProgressionLog(db.Model):
+    __tablename__ = 'student_progression_logs'
+    id = db.Column(db.Integer, primary_key=True)
+    student_id = db.Column(db.Integer, db.ForeignKey('students.id', ondelete='CASCADE'), nullable=False, index=True)
+    from_enrollment_id = db.Column(db.Integer, db.ForeignKey('student_academic_enrollments.id', ondelete='SET NULL'), nullable=True)
+    to_enrollment_id = db.Column(db.Integer, db.ForeignKey('student_academic_enrollments.id', ondelete='SET NULL'), nullable=True)
+    action = db.Column(db.String(50), nullable=False)  # 'INITIAL_ENROLL', 'SEMESTER_PROMOTION', 'YEAR_ROLLOVER', 'HOLD', 'RELEASE_HOLD', 'MANUAL_CORRECTION', 'BACKLOG_UPDATE'
+    from_year = db.Column(db.Integer, nullable=True)
+    from_semester = db.Column(db.Integer, nullable=True)
+    to_year = db.Column(db.Integer, nullable=True)
+    to_semester = db.Column(db.Integer, nullable=True)
+    backlog_subjects_json = db.Column(db.Text, nullable=True)
+    reason = db.Column(db.String(300), nullable=True)
+    authorized_by_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    student = db.relationship('Student')
+    authorized_by = db.relationship('User', foreign_keys=[authorized_by_id])
+
 
 
 

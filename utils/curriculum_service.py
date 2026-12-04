@@ -11,7 +11,7 @@ import pandas as pd
 from sqlalchemy import func
 from extensions import db
 from models import (
-    AcademicYear, Program, Curriculum, CurriculumCourse, CurriculumVersionLog,
+    AcademicYear, Program, ProgramSemester, CourseOffering, Curriculum, CurriculumCourse, CurriculumVersionLog,
     Department, Class, Subject, AttendanceRecord, TimetableEntry, SubjectTeacherAssignment
 )
 
@@ -252,6 +252,7 @@ def sync_curriculum_to_classes(curriculum, class_ids=None):
                 if not cc.linked_subject_id:
                     cc.linked_subject_id = existing_subj.id
                 updated_count += 1
+                target_subj = existing_subj
             else:
                 new_subj = Subject(
                     name=cc.course_name,
@@ -265,6 +266,32 @@ def sync_curriculum_to_classes(curriculum, class_ids=None):
                 if not cc.linked_subject_id:
                     cc.linked_subject_id = new_subj.id
                 created_count += 1
+                target_subj = new_subj
+
+            # Also ensure CourseOffering exists for (cc, academic_year, class, semester) without duplicating cc
+            ay_id = cls.academic_year_id or curriculum.academic_year_id
+            if ay_id:
+                ps = ProgramSemester.query.filter_by(
+                    program_id=curriculum.program_id or cls.program_id,
+                    academic_year_id=ay_id,
+                    semester_number=curriculum.semester
+                ).first()
+                existing_off = CourseOffering.query.filter_by(
+                    curriculum_course_id=cc.id,
+                    academic_year_id=ay_id,
+                    class_id=cls.id,
+                    semester_number=curriculum.semester
+                ).first()
+                if not existing_off:
+                    db.session.add(CourseOffering(
+                        curriculum_course_id=cc.id,
+                        academic_year_id=ay_id,
+                        program_semester_id=ps.id if ps else None,
+                        class_id=cls.id,
+                        subject_id=target_subj.id,
+                        semester_number=curriculum.semester,
+                        is_active=True
+                    ))
 
     return created_count, updated_count, target_names
 

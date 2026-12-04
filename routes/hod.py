@@ -10,7 +10,14 @@ from models import (
     StudentDetentionStatus, TimetableEntry,
     AcademicYear, Program, Curriculum, CurriculumCourse, CurriculumVersionLog,
     PracticalBatchConfig, PracticalBatch, PracticalBatchStudent,
-    PracticalBatchAllocationVersion, AllocationAuditLog
+    PracticalBatchAllocationVersion, AllocationAuditLog,
+    Institution, AdmissionCohort, ProgramSemester, CourseOffering,
+    StudentAcademicEnrollment, StudentProgressionLog
+)
+from utils.academic_hierarchy_service import (
+    configure_program_structure, create_dynamic_division,
+    offer_curriculum_to_division, promote_students_authorized,
+    update_student_progression_state
 )
 from utils.curriculum_service import (
     VALID_CATEGORIES, VALID_SUBJECT_TYPES, TEMPLATE_COLUMNS,
@@ -2664,6 +2671,259 @@ def schedule_practical_batch_timetable(batch_id):
     db.session.commit()
     flash(f"Scheduled practical timetable slot for {batch.batch_label}.", "success")
     return redirect(url_for('hod.practical_batches', subject_id=subj.id))
+
+
+# ==========================================
+# 12. ACADEMIC HIERARCHY, SEMESTERS, DIVISIONS & STUDENT PROGRESSION
+# ==========================================
+
+@hod_bp.route('/academic-structure')
+@login_required
+@role_required('hod', 'admin')
+def academic_structure():
+    dept = get_hod_department(current_user)
+    if current_user.role == 'admin' and request.args.get('department_id', type=int):
+        dept = Department.query.get(request.args.get('department_id', type=int)) or dept
+    if not dept:
+        flash("No department assigned.", "error")
+        return redirect(url_for('hod.dashboard'))
+
+    all_departments = Department.query.order_by(func.lower(Department.name).asc()).all() if current_user.role == 'admin' else [dept]
+    academic_years = AcademicYear.query.filter_by(is_active=True).order_by(AcademicYear.name.desc()).all()
+    programs = Program.query.filter_by(department_id=dept.id, is_active=True).order_by(func.lower(Program.name).asc()).all()
+
+    selected_ay_id = request.args.get('academic_year_id', type=int) or (academic_years[0].id if academic_years else None)
+    selected_program_id = request.args.get('program_id', type=int) or (programs[0].id if programs else None)
+    selected_year_study = request.args.get('year_of_study', type=int)
+    selected_semester = request.args.get('semester_number', type=int)
+
+    selected_program = Program.query.get(selected_program_id) if selected_program_id else None
+    if selected_program and current_user.role != 'admin' and selected_program.department_id != dept.id:
+        abort(403)
+
+    cohorts = AdmissionCohort.query.filter_by(program_id=selected_program.id).order_by(AdmissionCohort.admission_year.desc()).all() if selected_program else []
+    sem_q = ProgramSemester.query.filter_by(program_id=selected_program.id) if selected_program else None
+    program_semesters = []
+    if sem_q is not None:
+        if selected_ay_id:
+            sem_q = sem_q.filter_by(academic_year_id=selected_ay_id)
+        program_semesters = sem_q.order_by(ProgramSemester.semester_number.asc()).all()
+
+    div_q = Class.query.filter_by(department_id=dept.id, is_active=True)
+    if selected_program_id:
+        div_q = div_q.filter(or_(Class.program_id == selected_program_id, Class.program_id.is_(None)))
+    if selected_ay_id:
+        div_q = div_q.filter(or_(Class.academic_year_id == selected_ay_id, Class.academic_year_id.is_(None)))
+    if selected_year_study:
+        div_q = div_q.filter(Class.year == selected_year_study)
+    if selected_semester:
+        div_q = div_q.filter(Class.semester_number == selected_semester)
+    divisions = div_q.order_by(Class.year.asc(), func.lower(Class.section).asc()).all()
+
+    enr_q = StudentAcademicEnrollment.query.filter_by(is_current=True)
+    if selected_program_id:
+        enr_q = enr_q.filter_by(program_id=selected_program_id)
+    if selected_ay_id:
+        enr_q = enr_q.filter_by(academic_year_id=selected_ay_id)
+    if selected_year_study:
+        enr_q = enr_q.filter_by(year_of_study=selected_year_study)
+    if selected_semester:
+        enr_q = enr_q.filter_by(semester_number=selected_semester)
+    enrollments = enr_q.all()
+
+    return render_template(
+        'hod/academic_structure.html',
+        dept=dept,
+        all_departments=all_departments,
+        academic_years=academic_years,
+        programs=programs,
+        selected_ay_id=selected_ay_id,
+        selected_program=selected_program,
+        selected_year_study=selected_year_study,
+        selected_semester=selected_semester,
+        cohorts=cohorts,
+        program_semesters=program_semesters,
+        divisions=divisions,
+        enrollments=enrollments
+    )
+
+
+@hod_bp.route('/academic-structure/program/configure', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def configure_program_semesters_route():
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.academic_structure'))
+
+    program_id = request.form.get('program_id', type=int)
+    academic_year_id = request.form.get('academic_year_id', type=int)
+    prog = Program.query.get_or_404(program_id)
+    dept = get_hod_department(current_user)
+    if current_user.role != 'admin' and (not dept or prog.department_id != dept.id):
+        abort(403)
+
+    duration_years = request.form.get('duration_years', 4, type=int)
+    total_semesters = request.form.get('total_semesters', 8, type=int)
+    semesters_per_year = request.form.get('semesters_per_year', 2, type=int)
+    progression_rule = request.form.get('progression_rule', 'CREDIT_BASED').strip()
+    max_backlogs = request.form.get('max_backlogs_for_promotion', 4, type=int)
+
+    success, msg = configure_program_structure(
+        prog, duration_years, total_semesters, semesters_per_year,
+        progression_rule=progression_rule, max_backlogs=max_backlogs,
+        academic_year_id=academic_year_id
+    )
+    flash(msg, 'success' if success else 'error')
+    return redirect(url_for('hod.academic_structure', department_id=prog.department_id, program_id=prog.id, academic_year_id=academic_year_id))
+
+
+@hod_bp.route('/academic-structure/cohort/create', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def create_cohort_route():
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.academic_structure'))
+
+    program_id = request.form.get('program_id', type=int)
+    prog = Program.query.get_or_404(program_id)
+    dept = get_hod_department(current_user)
+    if current_user.role != 'admin' and (not dept or prog.department_id != dept.id):
+        abort(403)
+
+    code = request.form.get('code', '').strip().upper()
+    name = request.form.get('name', '').strip()
+    admission_year = request.form.get('admission_year', 2026, type=int)
+    if not code or not name:
+        flash("Cohort code and name are required.", "error")
+        return redirect(url_for('hod.academic_structure', program_id=prog.id))
+
+    if AdmissionCohort.query.filter_by(program_id=prog.id, code=code).first():
+        flash(f"Cohort '{code}' already exists for {prog.code}.", "error")
+        return redirect(url_for('hod.academic_structure', program_id=prog.id))
+
+    db.session.add(AdmissionCohort(
+        program_id=prog.id,
+        code=code,
+        name=name,
+        admission_year=admission_year,
+        expected_graduation_year=admission_year + (prog.duration_years or 4),
+        is_active=True
+    ))
+    db.session.commit()
+    flash(f"Admission cohort '{name}' created.", "success")
+    return redirect(url_for('hod.academic_structure', department_id=prog.department_id, program_id=prog.id))
+
+
+@hod_bp.route('/academic-structure/division/create', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def create_division_route():
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.academic_structure'))
+
+    program_id = request.form.get('program_id', type=int)
+    prog = Program.query.get_or_404(program_id)
+    dept = get_hod_department(current_user)
+    if current_user.role != 'admin' and (not dept or prog.department_id != dept.id):
+        abort(403)
+
+    cohort_id = request.form.get('cohort_id', type=int)
+    academic_year_id = request.form.get('academic_year_id', type=int)
+    semester_number = request.form.get('semester_number', 1, type=int)
+    section_label = request.form.get('section', '').strip()
+    division_name = request.form.get('division_name', '').strip()
+
+    success, msg, _ = create_dynamic_division(
+        program_id=prog.id, cohort_id=cohort_id, academic_year_id=academic_year_id,
+        semester_number=semester_number, section_label=section_label, division_name=division_name
+    )
+    flash(msg, 'success' if success else 'error')
+    return redirect(url_for('hod.academic_structure', department_id=prog.department_id, program_id=prog.id, academic_year_id=academic_year_id))
+
+
+@hod_bp.route('/academic-structure/students/promote', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def promote_students_route():
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.academic_structure'))
+
+    student_ids = request.form.getlist('student_ids', type=int)
+    target_ay_id = request.form.get('target_academic_year_id', type=int)
+    target_sem = request.form.get('target_semester_number', type=int)
+    target_class_id = request.form.get('target_class_id', type=int)
+    reason = request.form.get('reason', 'Authorized semester promotion').strip()
+
+    if not student_ids or not target_ay_id or not target_sem:
+        flash("Select students, target academic session, and target semester.", "error")
+        return redirect(url_for('hod.academic_structure'))
+
+    # Scope check for HOD
+    if current_user.role != 'admin':
+        for sid in student_ids:
+            st = Student.query.get(sid)
+            if not st or not is_student_in_hod_scope(st, current_user):
+                abort(403)
+
+    res = promote_students_authorized(
+        student_ids=student_ids,
+        target_academic_year_id=target_ay_id,
+        target_semester_number=target_sem,
+        target_class_id=target_class_id,
+        authorized_by_id=current_user.id,
+        reason=reason
+    )
+    if not res.get('ok'):
+        flash(res.get('error', 'Promotion failed.'), 'error')
+    else:
+        p_cnt = len(res['promoted'])
+        b_cnt = len(res['blocked'])
+        msg = f"Promoted {p_cnt} student(s)."
+        if b_cnt:
+            msg += f" Blocked {b_cnt}: {res['blocked'][0]['name']} ({res['blocked'][0]['reason']})"
+        flash(msg, 'success' if p_cnt > 0 else 'warning')
+    return redirect(url_for('hod.academic_structure', academic_year_id=target_ay_id))
+
+
+@hod_bp.route('/academic-structure/students/<int:student_id>/state', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def update_student_progression_route(student_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.academic_structure'))
+
+    st = Student.query.get_or_404(student_id)
+    if current_user.role != 'admin' and not is_student_in_hod_scope(st, current_user):
+        abort(403)
+
+    action = request.form.get('action', '').strip()
+    backlogs_raw = request.form.get('backlogs', '')
+    backlogs = [b.strip() for b in backlogs_raw.split(',') if b.strip()] if backlogs_raw else []
+    reason = request.form.get('reason', 'Authorized manual update').strip()
+
+    success, msg = update_student_progression_state(
+        student_id=st.id,
+        action=action,
+        backlogs=backlogs,
+        target_year=request.form.get('target_year', type=int),
+        target_semester=request.form.get('target_semester', type=int),
+        target_class_id=request.form.get('target_class_id', type=int),
+        reason=reason,
+        authorized_by_id=current_user.id
+    )
+    flash(msg, 'success' if success else 'error')
+    return redirect(url_for('hod.academic_structure'))
+
 
 
 

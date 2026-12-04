@@ -1,0 +1,221 @@
+{% extends "base.html" %}
+{% block title %}Academic Structure &amp; Progression — {{ dept.name }} — SmartAttend{% endblock %}
+{% block page_title %}Academic Structure{% endblock %}
+
+{% block content %}
+<style>
+.as-card { background: var(--bg1); border: 1px solid var(--b0); border-radius: 16px; padding: 18px 22px; margin-bottom: 20px; }
+.as-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-bottom: 20px; }
+</style>
+
+<div class="fu fu1" style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:14px; margin-bottom:18px;">
+  <div>
+    <h1 style="font-family:var(--font-heading); font-size:26px; font-weight:800; color:var(--t0); margin-bottom:4px;">
+      <i class="fas fa-graduation-cap" style="color:var(--brand); margin-right:8px;"></i>Academic Hierarchy &amp; Progression
+    </h1>
+    <p style="font-size:13.5px; color:var(--t2);">
+      Department of <strong>{{ dept.name }} ({{ dept.code }})</strong> &bull;
+      Cohorts, Academic Sessions, Semesters, Divisions &amp; Student Progression
+    </p>
+  </div>
+  <a href="{{ url_for('hod.curriculum') }}" class="btn bp btn-sm"><i class="fas fa-sitemap"></i> Curriculum Management</a>
+</div>
+
+<!-- Filters -->
+<form method="GET" action="{{ url_for('hod.academic_structure') }}" class="as-card fu fu1" style="display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end;">
+  {% if current_user.role == 'admin' and all_departments|length > 1 %}
+  <div class="fg" style="min-width:190px; margin:0;">
+    <label class="fl">Department</label>
+    <select name="department_id" class="fc" onchange="this.form.submit()">
+      {% for d in all_departments %}
+      <option value="{{ d.id }}" {% if d.id == dept.id %}selected{% endif %}>{{ d.name }} ({{ d.code }})</option>
+      {% endfor %}
+    </select>
+  </div>
+  {% endif %}
+  <div class="fg" style="min-width:150px; margin:0;">
+    <label class="fl">Academic Session</label>
+    <select name="academic_year_id" class="fc" onchange="this.form.submit()">
+      {% for ay in academic_years %}
+      <option value="{{ ay.id }}" {% if selected_ay_id == ay.id %}selected{% endif %}>{{ ay.name }}{% if ay.is_current %} (Current){% endif %}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="fg" style="min-width:210px; margin:0;">
+    <label class="fl">Program</label>
+    <select name="program_id" class="fc" onchange="this.form.submit()">
+      {% for p in programs %}
+      <option value="{{ p.id }}" {% if selected_program and selected_program.id == p.id %}selected{% endif %}>{{ p.name }} ({{ p.code }})</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="fg" style="min-width:130px; margin:0;">
+    <label class="fl">Year of Study</label>
+    <select name="year_of_study" class="fc" onchange="this.form.submit()">
+      <option value="">All Years</option>
+      {% if selected_program %}
+        {% for y in range(1, (selected_program.duration_years or 4) + 1) %}
+        <option value="{{ y }}" {% if selected_year_study == y %}selected{% endif %}>Year {{ y }}</option>
+        {% endfor %}
+      {% endif %}
+    </select>
+  </div>
+  <div class="fg" style="min-width:140px; margin:0;">
+    <label class="fl">Semester</label>
+    <select name="semester_number" class="fc" onchange="this.form.submit()">
+      <option value="">All Semesters</option>
+      {% if selected_program %}
+        {% for s in range(1, (selected_program.total_semesters or 8) + 1) %}
+        <option value="{{ s }}" {% if selected_semester == s %}selected{% endif %}>Semester {{ s }}</option>
+        {% endfor %}
+      {% endif %}
+    </select>
+  </div>
+</form>
+
+{% if selected_program %}
+<div class="as-grid fu fu2">
+  <!-- 1. Program & Semester Configuration -->
+  <div class="as-card" style="margin:0;">
+    <h2 style="font-size:16px; font-weight:800; margin-bottom:10px;"><i class="fas fa-sliders"></i> Program &amp; Semester Structure</h2>
+    <form method="POST" action="{{ url_for('hod.configure_program_semesters_route') }}" style="display:grid; gap:8px;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="program_id" value="{{ selected_program.id }}">
+      <input type="hidden" name="academic_year_id" value="{{ selected_ay_id or '' }}">
+      <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
+        <div class="fg" style="margin:0;"><label class="fl">Years</label><input type="number" name="duration_years" min="1" max="6" value="{{ selected_program.duration_years }}" class="fc"></div>
+        <div class="fg" style="margin:0;"><label class="fl">Semesters</label><input type="number" name="total_semesters" min="1" max="12" value="{{ selected_program.total_semesters }}" class="fc"></div>
+        <div class="fg" style="margin:0;"><label class="fl">Sems/Yr</label><input type="number" name="semesters_per_year" min="1" max="4" value="{{ selected_program.semesters_per_year }}" class="fc"></div>
+      </div>
+      <div style="display:grid; grid-template-columns:2fr 1fr; gap:8px;">
+        <div class="fg" style="margin:0;">
+          <label class="fl">Progression Rule</label>
+          <select name="progression_rule" class="fc">
+            <option value="ALL_CLEAR" {% if selected_program.progression_rule == 'ALL_CLEAR' %}selected{% endif %}>ALL_CLEAR (0 backlogs)</option>
+            <option value="CREDIT_BASED" {% if selected_program.progression_rule == 'CREDIT_BASED' %}selected{% endif %}>CREDIT_BASED (Max backlogs)</option>
+            <option value="FLEXIBLE" {% if selected_program.progression_rule == 'FLEXIBLE' %}selected{% endif %}>FLEXIBLE (Allow carry-forward)</option>
+          </select>
+        </div>
+        <div class="fg" style="margin:0;"><label class="fl">Max Backlogs</label><input type="number" name="max_backlogs_for_promotion" min="0" value="{{ selected_program.max_backlogs_for_promotion }}" class="fc"></div>
+      </div>
+      <button type="submit" class="btn bp btn-sm"><i class="fas fa-save"></i> Save &amp; Generate Semesters</button>
+    </form>
+  </div>
+
+  <!-- 2. Admission Cohorts -->
+  <div class="as-card" style="margin:0;">
+    <h2 style="font-size:16px; font-weight:800; margin-bottom:10px;"><i class="fas fa-users-line"></i> Admission Cohorts ({{ cohorts|length }})</h2>
+    <div style="max-height:110px; overflow-y:auto; margin-bottom:10px; font-size:12.5px;">
+      {% for ch in cohorts %}
+      <div style="padding:4px 0; border-bottom:1px solid var(--b0);"><code>{{ ch.code }}</code> &bull; <strong>{{ ch.name }}</strong> (Adm: {{ ch.admission_year }})</div>
+      {% else %}
+      <span style="color:var(--t2);">No cohorts yet.</span>
+      {% endfor %}
+    </div>
+    <form method="POST" action="{{ url_for('hod.create_cohort_route') }}" style="display:grid; gap:6px;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="program_id" value="{{ selected_program.id }}">
+      <div style="display:grid; grid-template-columns:1fr 1fr 80px; gap:6px;">
+        <input type="text" name="code" placeholder="COHORT-2026" class="fc" required>
+        <input type="text" name="name" placeholder="2026 Batch" class="fc" required>
+        <input type="number" name="admission_year" value="2026" class="fc" required>
+      </div>
+      <button type="submit" class="btn bs btn-sm"><i class="fas fa-plus"></i> Add Admission Cohort</button>
+    </form>
+  </div>
+
+  <!-- 3. Dynamic Divisions -->
+  <div class="as-card" style="margin:0;">
+    <h2 style="font-size:16px; font-weight:800; margin-bottom:10px;"><i class="fas fa-chalkboard"></i> Dynamic Divisions ({{ divisions|length }})</h2>
+    <div style="max-height:110px; overflow-y:auto; margin-bottom:10px; font-size:12.5px;">
+      {% for dv in divisions %}
+      <div style="padding:4px 0; border-bottom:1px solid var(--b0);"><strong>{{ dv.full_name }}</strong> (Yr {{ dv.year }}, Sem {{ dv.semester_number or '-' }})</div>
+      {% else %}
+      <span style="color:var(--t2);">No divisions matching filters.</span>
+      {% endfor %}
+    </div>
+    <form method="POST" action="{{ url_for('hod.create_division_route') }}" style="display:grid; gap:6px;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="program_id" value="{{ selected_program.id }}">
+      <input type="hidden" name="academic_year_id" value="{{ selected_ay_id or '' }}">
+      <div style="display:grid; grid-template-columns:1fr 90px 90px; gap:6px;">
+        <select name="cohort_id" class="fc">
+          {% for ch in cohorts %}
+          <option value="{{ ch.id }}">{{ ch.code }}</option>
+          {% endfor %}
+        </select>
+        <input type="number" name="semester_number" min="1" max="{{ selected_program.total_semesters }}" value="{{ selected_semester or 1 }}" class="fc" placeholder="Sem">
+        <input type="text" name="section" placeholder="Sec (e.g. D1)" class="fc" required>
+      </div>
+      <button type="submit" class="btn bs btn-sm"><i class="fas fa-plus"></i> Create Division</button>
+    </form>
+  </div>
+</div>
+
+<!-- 4. Student Academic Progression -->
+<div class="as-card fu fu3">
+  <h2 style="font-size:17px; font-weight:800; margin-bottom:12px;"><i class="fas fa-arrow-up-right-dots"></i> Authorized Student Academic Progression ({{ enrollments|length }})</h2>
+  <form method="POST" action="{{ url_for('hod.promote_students_route') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-bottom:14px; padding:12px; background:var(--bg0); border-radius:10px;">
+      <div class="fg" style="margin:0;"><label class="fl">Target Academic Session</label>
+        <select name="target_academic_year_id" class="fc" required>
+          {% for ay in academic_years %}
+          <option value="{{ ay.id }}">{{ ay.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="fg" style="margin:0;"><label class="fl">Target Semester</label>
+        <input type="number" name="target_semester_number" min="1" max="{{ selected_program.total_semesters }}" value="2" class="fc" required>
+      </div>
+      <div class="fg" style="margin:0;"><label class="fl">Target Division (Optional)</label>
+        <select name="target_class_id" class="fc">
+          <option value="">Keep Current Division</option>
+          {% for dv in divisions %}
+          <option value="{{ dv.id }}">{{ dv.full_name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="fg" style="margin:0; flex:1;"><label class="fl">Authorization Reason</label><input type="text" name="reason" value="End-of-semester authorized promotion" class="fc"></div>
+      <button type="submit" class="btn bp btn-sm"><i class="fas fa-check-double"></i> Promote Selected</button>
+    </div>
+
+    <div style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr>
+            <th><input type="checkbox" onclick="document.querySelectorAll('.enr-cb').forEach(c => c.checked = this.checked)"></th>
+            <th>Student</th>
+            <th>Cohort</th>
+            <th>Session</th>
+            <th>Year / Sem</th>
+            <th>Division</th>
+            <th>Status &amp; Backlogs</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for enr in enrollments %}
+          <tr>
+            <td><input type="checkbox" name="student_ids" value="{{ enr.student_id }}" class="enr-cb"></td>
+            <td><strong>{{ enr.student.name }}</strong> <small>({{ enr.student.roll_number or enr.student.student_id }})</small></td>
+            <td>{{ enr.cohort.code if enr.cohort else 'N/A' }}</td>
+            <td>{{ enr.academic_year_ref.name if enr.academic_year_ref else 'N/A' }}</td>
+            <td>Year {{ enr.year_of_study }} &bull; Sem {{ enr.semester_number }}</td>
+            <td>{{ enr.class_ref.full_name if enr.class_ref else 'N/A' }}</td>
+            <td>
+              <span class="badge {% if enr.enrollment_status == 'HOLD' %}bar{% else %}bag{% endif %}">{{ enr.enrollment_status }}</span>
+              {% if enr.backlogs %}
+              <span class="badge bay">Backlogs: {{ enr.backlogs|join(', ') }}</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="7" style="text-align:center; padding:24px; color:var(--t2);">No active enrollments found for this filter.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

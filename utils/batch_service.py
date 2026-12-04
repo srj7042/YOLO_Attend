@@ -10,7 +10,7 @@ from datetime import datetime
 from sqlalchemy import func
 from extensions import db
 from models import (
-    Subject, Class, Student, User, CurriculumCourse,
+    Subject, Class, Student, User, CurriculumCourse, CourseOffering,
     PracticalBatchConfig, PracticalBatch, PracticalBatchStudent,
     PracticalBatchAllocationVersion, AllocationAuditLog
 )
@@ -212,9 +212,12 @@ def confirm_batch_allocation(subject_id, class_id, batch_count, naming_prefix='B
     cls = Class.query.get(class_id)
     dept_id = cls.department_id
     cc = CurriculumCourse.query.filter_by(linked_subject_id=subject.id, is_archived=False).first()
-    sem = cc.curriculum.semester if (cc and cc.curriculum) else ((cls.year or 1) * 2 - 1)
-    ay_label = cc.curriculum.academic_year_label if (cc and cc.curriculum) else '2026-2027'
-    prog_id = cc.curriculum.program_id if (cc and cc.curriculum) else None
+    offering = CourseOffering.query.filter_by(subject_id=subject.id, class_id=cls.id, is_active=True).first()
+    sem = offering.semester_number if offering else (cls.semester_number or (cc.curriculum.semester if (cc and cc.curriculum) else ((cls.year or 1) * 2 - 1)))
+    ay_label = cc.curriculum.academic_year_label if (cc and cc.curriculum) else (cls.academic_year_ref.name if cls.academic_year_ref else '2026-2027')
+    ay_id = offering.academic_year_id if offering else (cls.academic_year_id or (cc.curriculum.academic_year_id if (cc and cc.curriculum) else None))
+    ps_id = offering.program_semester_id if offering else cls.program_semester_id
+    prog_id = cls.program_id or (cc.curriculum.program_id if (cc and cc.curriculum) else None)
 
     try:
         config = PracticalBatchConfig.query.filter_by(subject_id=subject.id, class_id=cls.id).first()
@@ -224,6 +227,9 @@ def confirm_batch_allocation(subject_id, class_id, batch_count, naming_prefix='B
                 department_id=dept_id,
                 program_id=prog_id,
                 academic_year_label=ay_label,
+                academic_year_id=ay_id,
+                program_semester_id=ps_id,
+                course_offering_id=offering.id if offering else None,
                 semester=sem,
                 class_id=cls.id,
                 subject_id=subject.id,
