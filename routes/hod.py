@@ -900,6 +900,55 @@ def create_subject():
 
     return redirect(url_for('hod.subjects', year=request.form.get('redirect_year', ''), class_id=request.form.get('redirect_class_id', '')))
 
+@hod_bp.route('/subjects/edit/<int:subject_id>', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def edit_subject(subject_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.subjects'))
+
+    subj = Subject.query.get_or_404(subject_id)
+    if not is_subject_in_hod_scope(subj, current_user):
+        flash("Unauthorized: Subject does not belong to your department.", "error")
+        return redirect(url_for('hod.subjects'))
+
+    name = request.form.get('name', '').strip()
+    code = request.form.get('code', '').strip().upper()
+    credits_val = request.form.get('credits', subj.credits or 4, type=int)
+    subject_type = request.form.get('subject_type', subj.subject_type or 'Theory').strip().title()
+    if subject_type not in ('Theory', 'Practical', 'Elective'):
+        subject_type = 'Theory'
+    target_class_id = request.form.get('class_id', type=int) or subj.class_id
+
+    if not name:
+        flash("Subject name is required.", "error")
+        return redirect(url_for('hod.subjects', year=request.form.get('redirect_year', ''), class_id=request.form.get('redirect_class_id', '')))
+
+    cls = Class.query.get(target_class_id)
+    if not cls or not is_class_in_hod_scope(cls, current_user):
+        flash("Unauthorized: Selected class does not belong to your department.", "error")
+        return redirect(url_for('hod.subjects'))
+
+    try:
+        subj.name = name
+        subj.code = code
+        subj.credits = credits_val
+        subj.subject_type = subject_type
+        subj.class_id = cls.id
+        log_audit_event(
+            action='edit_subject',
+            description=f"Updated {subject_type} subject '{name}' ({code or 'N/A'}) in class '{cls.full_name}'."
+        )
+        db.session.commit()
+        flash(f"Subject '{name}' updated successfully.", "success")
+    except Exception as e:
+        db.session.rollback()
+        flash(f"Failed to update subject: {str(e)}", "error")
+
+    return redirect(url_for('hod.subjects', year=request.form.get('redirect_year', ''), class_id=request.form.get('redirect_class_id', '')))
+
 @hod_bp.route('/subjects/delete/<int:subject_id>', methods=['POST'])
 @login_required
 @role_required('hod', 'admin')

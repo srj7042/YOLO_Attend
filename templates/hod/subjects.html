@@ -379,6 +379,17 @@
           </td>
           <td style="text-align: right;">
             <div style="display: inline-flex; align-items: center; gap: 6px;">
+              <button type="button" class="btn bs btn-sm"
+                onclick="openEditSubjectModal(this)"
+                data-id="{{ s.id }}"
+                data-name="{{ s.name }}"
+                data-code="{{ s.code or '' }}"
+                data-credits="{{ s.credits or 4 }}"
+                data-type="{{ s.subject_type or 'Theory' }}"
+                data-class-id="{{ s.class_id }}"
+                title="Edit Subject">
+                <i class="fas fa-pen"></i> Edit
+              </button>
               <button type="button" class="btn bs btn-sm" onclick="openQuickAssignModal('{{ s.id }}', '{{ s.name|e }}', '{{ s.class_ref.full_name if s.class_ref else '' }}', '{{ s.active_teachers[0].id if s.active_teachers else '' }}')">
                 <i class="fas fa-user-plus"></i> Assign Faculty
               </button>
@@ -544,6 +555,68 @@
   </div>
 </div>
 
+<!-- 3. Edit Subject Modal -->
+<div class="modal-overlay" id="editSubjectModal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <div style="font-family: var(--font-heading); font-size: 18px; font-weight: 800; color: var(--t0);">
+        <i class="fas fa-pen" style="color: var(--brand); margin-right: 6px;"></i> Edit Course Subject
+      </div>
+      <button type="button" class="icon-btn" onclick="closeEditSubjectModal()"><i class="fas fa-xmark"></i></button>
+    </div>
+    <form method="POST" id="editSubjectForm" action="">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="redirect_year" value="{{ selected_year or '' }}">
+      <input type="hidden" name="redirect_class_id" value="{{ selected_class_id or '' }}">
+      <div class="modal-body">
+        <div class="fg">
+          <label class="fl">Subject Title / Course Name *</label>
+          <input type="text" name="name" id="edit_subj_name" class="fc" required>
+        </div>
+        <div class="g2">
+          <div class="fg">
+            <label class="fl">Course ID / Code</label>
+            <input type="text" name="code" id="edit_subj_code" class="fc" style="text-transform: uppercase;">
+          </div>
+          <div class="fg">
+            <label class="fl">Course Credits</label>
+            <input type="number" name="credits" id="edit_subj_credits" class="fc" min="1" max="10" required>
+          </div>
+        </div>
+        <div class="fg">
+          <label class="fl">Subject Type *</label>
+          <div class="subject-type-group">
+            <label class="subject-type-option">
+              <input type="radio" name="subject_type" id="edit_type_theory" value="Theory" required>
+              <span class="subject-type-btn"><i class="fas fa-chalkboard"></i> Theory</span>
+            </label>
+            <label class="subject-type-option">
+              <input type="radio" name="subject_type" id="edit_type_practical" value="Practical" required>
+              <span class="subject-type-btn"><i class="fas fa-flask"></i> Practical</span>
+            </label>
+            <label class="subject-type-option">
+              <input type="radio" name="subject_type" id="edit_type_elective" value="Elective" required>
+              <span class="subject-type-btn"><i class="fas fa-star"></i> Elective</span>
+            </label>
+          </div>
+        </div>
+        <div class="fg">
+          <label class="fl">Target Class / Division *</label>
+          <select name="class_id" id="edit_subj_class_id" class="fc" required>
+            {% for c in classes %}
+            <option value="{{ c.id }}">{{ c.full_name }} (Year {{ c.year }})</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn bs" onclick="closeEditSubjectModal()">Cancel</button>
+        <button type="submit" class="btn bp"><i class="fas fa-save"></i> Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <script>
 function updateSelectedClassCount() {
   const checked = document.querySelectorAll('.modal-class-checkbox:checked').length;
@@ -591,6 +664,25 @@ function openCreateSubjectModal() {
 }
 function closeCreateSubjectModal() {
   document.getElementById('createSubjectModal').classList.remove('active');
+}
+
+function openEditSubjectModal(btn) {
+  const id = btn.getAttribute('data-id');
+  document.getElementById('editSubjectForm').action = `/hod/subjects/edit/${id}`;
+  document.getElementById('edit_subj_name').value = btn.getAttribute('data-name') || '';
+  document.getElementById('edit_subj_code').value = btn.getAttribute('data-code') || '';
+  document.getElementById('edit_subj_credits').value = btn.getAttribute('data-credits') || '4';
+  document.getElementById('edit_subj_class_id').value = btn.getAttribute('data-class-id') || '';
+
+  const stype = (btn.getAttribute('data-type') || 'Theory').toLowerCase();
+  document.getElementById('edit_type_theory').checked = (stype === 'theory');
+  document.getElementById('edit_type_practical').checked = (stype === 'practical');
+  document.getElementById('edit_type_elective').checked = (stype === 'elective');
+
+  document.getElementById('editSubjectModal').classList.add('active');
+}
+function closeEditSubjectModal() {
+  document.getElementById('editSubjectModal').classList.remove('active');
 }
 
 function openQuickAssignModal(subjectId, subjectName, className, teacherId) {
