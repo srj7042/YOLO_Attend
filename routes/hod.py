@@ -759,18 +759,34 @@ def subjects():
         flash("No department assigned to your account.", "error")
         return redirect(url_for('hod.dashboard'))
 
+    selected_year = request.args.get('year', type=int)
     selected_class_id = request.args.get('class_id', type=int)
-    selected_subject_type = request.args.get('subject_type', '').strip()
-    classes = Class.query.filter_by(department_id=dept.id, is_active=True).order_by(func.lower(Class.name).asc(), Class.year.asc(), func.lower(Class.section).asc()).all()
+    classes = Class.query.filter_by(department_id=dept.id, is_active=True).order_by(Class.year.asc(), func.lower(Class.name).asc(), func.lower(Class.section).asc()).all()
     class_ids = [c.id for c in classes]
+    available_years = sorted(list({c.year for c in classes if c.year is not None}))
+
+    # Classes visible in the class selector blocks (filtered by selected_year if chosen)
+    visible_classes = [c for c in classes if c.year == selected_year] if selected_year else classes
 
     q = Subject.query.filter(Subject.class_id.in_(class_ids or [0]))
     if selected_class_id:
         q = q.filter(Subject.class_id == selected_class_id)
-    if selected_subject_type in ('Theory', 'Practical', 'Elective'):
-        q = q.filter(func.lower(Subject.subject_type) == selected_subject_type.lower())
+    elif selected_year:
+        year_class_ids = [c.id for c in visible_classes]
+        q = q.filter(Subject.class_id.in_(year_class_ids or [0]))
 
     subjects_list = q.order_by(func.lower(Subject.name).asc()).all()
+
+    # Counts per year for year blocks
+    all_dept_subjects = Subject.query.filter(Subject.class_id.in_(class_ids or [0])).all()
+    year_stats = {}
+    for yr in available_years:
+        yr_cids = {c.id for c in classes if c.year == yr}
+        year_stats[yr] = {
+            'classes': len(yr_cids),
+            'subjects': sum(1 for s in all_dept_subjects if s.class_id in yr_cids)
+        }
+    class_subject_counts = {c.id: sum(1 for s in all_dept_subjects if s.class_id == c.id) for c in classes}
 
     # Eligible teachers for quick assignment
     eligible_teachers = User.query.filter(
@@ -786,9 +802,14 @@ def subjects():
         'hod/subjects.html',
         dept=dept,
         subjects=subjects_list,
+        total_dept_subjects=len(all_dept_subjects),
         classes=classes,
+        visible_classes=visible_classes,
+        available_years=available_years,
+        year_stats=year_stats,
+        class_subject_counts=class_subject_counts,
+        selected_year=selected_year,
         selected_class_id=selected_class_id,
-        selected_subject_type=selected_subject_type,
         eligible_teachers=eligible_teachers
     )
 
@@ -803,38 +824,49 @@ def create_subject():
 
     name = request.form.get('name', '').strip()
     code = request.form.get('code', '').strip().upper()
-    class_id = request.form.get('class_id', type=int)
+    class_ids = request.form.getlist('class_ids', type=int)
+    single_class_id = request.form.get('class_id', type=int)
+    if single_class_id and single_class_id not in class_ids:
+        class_ids.append(single_class_id)
     teacher_id = request.form.get('teacher_id', type=int)
     credits_val = request.form.get('credits', 4, type=int)
     subject_type = request.form.get('subject_type', 'Theory').strip().title()
     if subject_type not in ('Theory', 'Practical', 'Elective'):
         subject_type = 'Theory'
 
-    if not name or not class_id:
-        flash("Subject name and target class/division are required.", "error")
+    if not name or not class_ids:
+        flash("Subject name and at least one target class/division are required.", "error")
         return redirect(url_for('hod.subjects'))
 
-    cls = Class.query.get(class_id)
-    if not cls or not is_class_in_hod_scope(cls, current_user):
-        flash("Unauthorized: Selected class does not belong to your department.", "error")
-        return redirect(url_for('hod.subjects'))
+    target_classes = []
+    for cid in class_ids:
+        cls = Class.query.get(cid)
+        if not cls or not is_class_in_hod_scope(cls, current_user):
+            flash("Unauthorized: One or more selected classes do not belong to your department.", "error")
+            return redirect(url_for('hod.subjects'))
+        target_classes.append(cls)
+
+    teacher = None
+    if teacher_id:
+        t_obj = User.query.get(teacher_id)
+        if t_obj and is_faculty_in_hod_scope(t_obj, current_user):
+            teacher = t_obj
 
     try:
-        new_subj = Subject(
-            name=name,
-            code=code,
-            class_id=cls.id,
-            credits=credits_val,
-            subject_type=subject_type,
-            teacher_id=teacher_id if teacher_id else None
-        )
-        db.session.add(new_subj)
-        db.session.flush()
+        created_names = []
+        for cls in target_classes:
+            new_subj = Subject(
+                name=name,
+                code=code,
+                class_id=cls.id,
+                credits=credits_val,
+                subject_type=subject_type,
+                teacher_id=teacher.id if teacher else None
+            )
+            db.session.add(new_subj)
+            db.session.flush()
 
-        # If a teacher was specified, create SubjectTeacherAssignment
-        if teacher_id:
-            teacher = User.query.get(teacher_id)
-            if teacher and is_faculty_in_hod_scope(teacher, current_user):
+            if teacher:
                 sta = SubjectTeacherAssignment(
                     subject_id=new_subj.id,
                     teacher_id=teacher.id,
@@ -845,18 +877,22 @@ def create_subject():
                     assigned_by_id=current_user.id
                 )
                 db.session.add(sta)
+            created_names.append(cls.full_name)
 
         log_audit_event(
             action='create_subject',
-            description=f"Created {subject_type} subject '{name}' ({code or 'N/A'}) for class '{cls.full_name}'."
+            description=f"Created {subject_type} subject '{name}' ({code or 'N/A'}) for {len(target_classes)} class(es): {', '.join(created_names)}."
         )
         db.session.commit()
-        flash(f"{subject_type} subject '{name}' created successfully for {cls.full_name}.", "success")
+        if len(target_classes) == 1:
+            flash(f"{subject_type} subject '{name}' created successfully for {created_names[0]}.", "success")
+        else:
+            flash(f"{subject_type} subject '{name}' created for {len(target_classes)} classes ({', '.join(created_names)}).", "success")
     except Exception as e:
         db.session.rollback()
         flash(f"Failed to create subject: {str(e)}", "error")
 
-    return redirect(url_for('hod.subjects'))
+    return redirect(url_for('hod.subjects', year=request.form.get('redirect_year', ''), class_id=request.form.get('redirect_class_id', '')))
 
 @hod_bp.route('/subjects/delete/<int:subject_id>', methods=['POST'])
 @login_required
@@ -894,7 +930,7 @@ def delete_subject(subject_id):
         db.session.rollback()
         flash(f"Failed to delete subject: {str(e)}", "error")
 
-    return redirect(url_for('hod.subjects', class_id=request.args.get('class_id', ''), subject_type=request.args.get('subject_type', '')))
+    return redirect(url_for('hod.subjects', year=request.args.get('year', ''), class_id=request.args.get('class_id', '')))
 
 # ==========================================
 # 6. STUDENTS DIRECTORY & GLOBAL SEARCH
