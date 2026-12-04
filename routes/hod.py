@@ -1,4 +1,4 @@
-from flask import Blueprint, render_template, redirect, url_for, request, flash, jsonify, make_response
+from flask import Blueprint, render_template, redirect, url_for, request, flash, jsonify, make_response, send_file, abort
 from flask_login import login_required, current_user
 import csv
 import io
@@ -7,7 +7,13 @@ from models import (
     User, Class, Subject, Student, AttendanceRecord, ApprovalRequest,
     Department, PendingStudent, AuditLog, ClassTeacherAssignment,
     SubjectTeacherAssignment, generate_registration_and_roll_number,
-    StudentDetentionStatus, TimetableEntry
+    StudentDetentionStatus, TimetableEntry,
+    AcademicYear, Program, Curriculum, CurriculumCourse, CurriculumVersionLog
+)
+from utils.curriculum_service import (
+    VALID_CATEGORIES, VALID_SUBJECT_TYPES, TEMPLATE_COLUMNS,
+    validate_course_payload, record_curriculum_version, sync_curriculum_to_classes,
+    generate_curriculum_template, parse_and_validate_import, export_curriculum_data
 )
 from utils.auth_utils import role_required, log_audit_event
 from utils.hod_service import (
@@ -1752,4 +1758,492 @@ def upload_timetable_csv():
         msg += f" (Note {len(conflict_reports)} conflict(s) skipped: {conflict_reports[0]})"
     flash(msg, 'success' if not conflict_reports else 'warning')
     return redirect(url_for('hod.dashboard'))
+
+
+# ==========================================
+# 10. ACADEMIC CURRICULUM MANAGEMENT (HOD & ADMIN)
+# ==========================================
+
+def _authorize_curriculum_scope(curriculum):
+    """Ensures HOD can only access/manage curricula in their own department; Admin has full access."""
+    if current_user.role == 'admin':
+        return True
+    dept = get_hod_department(current_user)
+    return bool(dept and curriculum.department_id == dept.id)
+
+
+@hod_bp.route('/curriculum')
+@login_required
+@role_required('hod', 'admin')
+def curriculum():
+    dept = get_hod_department(current_user)
+    if current_user.role == 'admin' and request.args.get('department_id', type=int):
+        dept = Department.query.get(request.args.get('department_id', type=int)) or dept
+    if not dept:
+        flash("No department assigned to your account.", "error")
+        return redirect(url_for('hod.dashboard'))
+
+    all_departments = Department.query.order_by(func.lower(Department.name).asc()).all() if current_user.role == 'admin' else [dept]
+    academic_years = AcademicYear.query.filter_by(is_active=True).order_by(AcademicYear.name.desc()).all()
+    programs = Program.query.filter_by(department_id=dept.id, is_active=True).order_by(func.lower(Program.name).asc()).all()
+
+    selected_ay = request.args.get('academic_year', '').strip()
+    selected_program_id = request.args.get('program_id', type=int)
+    selected_semester = request.args.get('semester', type=int)
+    show_archived = request.args.get('show_archived', '0') == '1'
+    selected_curriculum_id = request.args.get('curriculum_id', type=int)
+
+    q = Curriculum.query.filter_by(department_id=dept.id)
+    if not show_archived:
+        q = q.filter_by(is_archived=False)
+    if selected_ay:
+        q = q.filter(Curriculum.academic_year_label == selected_ay)
+    if selected_program_id:
+        q = q.filter(Curriculum.program_id == selected_program_id)
+    if selected_semester:
+        q = q.filter(Curriculum.semester == selected_semester)
+
+    curricula_list = q.order_by(Curriculum.semester.asc(), Curriculum.version.desc(), Curriculum.created_at.desc()).all()
+
+    active_curriculum = None
+    if selected_curriculum_id:
+        cand = Curriculum.query.get(selected_curriculum_id)
+        if cand and _authorize_curriculum_scope(cand):
+            active_curriculum = cand
+    if not active_curriculum and curricula_list:
+        active_curriculum = curricula_list[0]
+
+    active_courses = active_curriculum.active_courses if active_curriculum else []
+    archived_courses = [c for c in active_curriculum.courses if c.is_archived] if active_curriculum else []
+    version_logs = active_curriculum.version_logs[:15] if active_curriculum else []
+
+    dept_classes = Class.query.filter_by(department_id=dept.id, is_active=True).order_by(Class.year.asc(), func.lower(Class.section).asc()).all()
+
+    return render_template(
+        'hod/curriculum.html',
+        dept=dept,
+        all_departments=all_departments,
+        academic_years=academic_years,
+        programs=programs,
+        curricula=curricula_list,
+        active_curriculum=active_curriculum,
+        active_courses=active_courses,
+        archived_courses=archived_courses,
+        version_logs=version_logs,
+        dept_classes=dept_classes,
+        valid_categories=VALID_CATEGORIES,
+        valid_subject_types=VALID_SUBJECT_TYPES,
+        template_columns=TEMPLATE_COLUMNS,
+        selected_ay=selected_ay,
+        selected_program_id=selected_program_id,
+        selected_semester=selected_semester,
+        show_archived=show_archived
+    )
+
+
+@hod_bp.route('/curriculum/create', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def create_curriculum():
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.curriculum'))
+
+    dept = get_hod_department(current_user)
+    if current_user.role == 'admin' and request.form.get('department_id', type=int):
+        dept = Department.query.get(request.form.get('department_id', type=int)) or dept
+    if not dept:
+        flash("No department assigned.", "error")
+        return redirect(url_for('hod.curriculum'))
+
+    institution = request.form.get('institution', 'GH Raisoni College of Engineering & Management').strip()
+    title = request.form.get('title', '').strip()
+    program_id = request.form.get('program_id', type=int)
+    academic_year_id = request.form.get('academic_year_id', type=int)
+    academic_year_label = request.form.get('academic_year_label', '').strip()
+    year_level = request.form.get('year_level', 1, type=int)
+    semester = request.form.get('semester', 1, type=int)
+    section = request.form.get('section', 'All').strip() or 'All'
+    status = request.form.get('status', 'Active').strip()
+    notes = request.form.get('notes', '').strip()
+
+    if academic_year_id and not academic_year_label:
+        ay_obj = AcademicYear.query.get(academic_year_id)
+        academic_year_label = ay_obj.name if ay_obj else '2026-2027'
+    if not academic_year_label:
+        academic_year_label = '2026-2027'
+
+    if not title:
+        title = f"{dept.code} Sem {semester} ({academic_year_label})"
+
+    if semester < 1 or semester > 8:
+        flash("Semester must be between 1 and 8.", "error")
+        return redirect(url_for('hod.curriculum'))
+
+    if year_level < 1 or year_level > 4:
+        year_level = max(1, min(4, (semester + 1) // 2))
+
+    if program_id:
+        prog = Program.query.get(program_id)
+        if not prog or prog.department_id != dept.id:
+            flash("Invalid program selected for this department.", "error")
+            return redirect(url_for('hod.curriculum'))
+
+    try:
+        curr = Curriculum(
+            institution=institution,
+            department_id=dept.id,
+            program_id=program_id,
+            academic_year_id=academic_year_id,
+            academic_year_label=academic_year_label,
+            year_level=year_level,
+            semester=semester,
+            section=section,
+            version=1,
+            title=title,
+            status=status if status in ('Draft', 'Active', 'Archived') else 'Active',
+            is_archived=(status == 'Archived'),
+            notes=notes,
+            created_by_id=current_user.id
+        )
+        db.session.add(curr)
+        db.session.flush()
+        record_curriculum_version(curr, f"Created curriculum '{title}' (Sem {semester}, {academic_year_label}).", current_user.id, increment=False)
+        log_audit_event(action='create_curriculum', description=f"Created curriculum '{title}' for {dept.code} Sem {semester}.")
+        db.session.commit()
+        flash(f"Curriculum '{title}' created successfully.", "success")
+        return redirect(url_for('hod.curriculum', curriculum_id=curr.id, department_id=dept.id))
+    except Exception as e:
+        db.session.rollback()
+        flash(f"Failed to create curriculum: {str(e)}", "error")
+        return redirect(url_for('hod.curriculum'))
+
+
+@hod_bp.route('/curriculum/<int:curriculum_id>/edit', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def edit_curriculum(curriculum_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.curriculum', curriculum_id=curriculum_id))
+
+    curr = Curriculum.query.get_or_404(curriculum_id)
+    if not _authorize_curriculum_scope(curr):
+        abort(403)
+
+    title = request.form.get('title', '').strip()
+    if not title:
+        flash("Curriculum title is required.", "error")
+        return redirect(url_for('hod.curriculum', curriculum_id=curr.id))
+
+    curr.institution = request.form.get('institution', curr.institution).strip() or curr.institution
+    curr.title = title
+    curr.program_id = request.form.get('program_id', type=int) or curr.program_id
+    curr.academic_year_id = request.form.get('academic_year_id', type=int) or curr.academic_year_id
+    if curr.academic_year_id:
+        ay_obj = AcademicYear.query.get(curr.academic_year_id)
+        if ay_obj:
+            curr.academic_year_label = ay_obj.name
+    curr.year_level = request.form.get('year_level', curr.year_level, type=int)
+    curr.semester = request.form.get('semester', curr.semester, type=int)
+    curr.section = request.form.get('section', curr.section).strip() or 'All'
+    status = request.form.get('status', curr.status).strip()
+    if status in ('Draft', 'Active', 'Archived'):
+        curr.status = status
+        curr.is_archived = (status == 'Archived')
+    curr.notes = request.form.get('notes', '').strip()
+
+    try:
+        record_curriculum_version(curr, f"Updated curriculum metadata (v{curr.version + 1}).", current_user.id, increment=True)
+        log_audit_event(action='edit_curriculum', description=f"Updated curriculum '{curr.title}' to v{curr.version}.")
+        db.session.commit()
+        flash(f"Curriculum '{curr.title}' updated (v{curr.version}).", "success")
+    except Exception as e:
+        db.session.rollback()
+        flash(f"Failed to update curriculum: {str(e)}", "error")
+
+    return redirect(url_for('hod.curriculum', curriculum_id=curr.id, department_id=curr.department_id))
+
+
+@hod_bp.route('/curriculum/<int:curriculum_id>/archive', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def archive_curriculum(curriculum_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.curriculum', curriculum_id=curriculum_id))
+
+    curr = Curriculum.query.get_or_404(curriculum_id)
+    if not _authorize_curriculum_scope(curr):
+        abort(403)
+
+    curr.is_archived = not curr.is_archived
+    curr.status = 'Archived' if curr.is_archived else 'Active'
+    action_word = 'Archived' if curr.is_archived else 'Restored'
+
+    try:
+        record_curriculum_version(curr, f"{action_word} curriculum '{curr.title}'.", current_user.id, increment=True)
+        log_audit_event(action='archive_curriculum', description=f"{action_word} curriculum '{curr.title}'.")
+        db.session.commit()
+        flash(f"Curriculum '{curr.title}' {action_word.lower()} successfully.", "success")
+    except Exception as e:
+        db.session.rollback()
+        flash(f"Operation failed: {str(e)}", "error")
+
+    return redirect(url_for('hod.curriculum', curriculum_id=curr.id, department_id=curr.department_id, show_archived='1' if curr.is_archived else '0'))
+
+
+@hod_bp.route('/curriculum/<int:curriculum_id>/courses/add', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def add_curriculum_course(curriculum_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.curriculum', curriculum_id=curriculum_id))
+
+    curr = Curriculum.query.get_or_404(curriculum_id)
+    if not _authorize_curriculum_scope(curr):
+        abort(403)
+
+    cleaned, errors = validate_course_payload(request.form, curr.id)
+    if errors:
+        flash("Validation error: " + " ".join(errors), "error")
+        return redirect(url_for('hod.curriculum', curriculum_id=curr.id, department_id=curr.department_id))
+
+    try:
+        cc = CurriculumCourse(
+            curriculum_id=curr.id,
+            **cleaned
+        )
+        db.session.add(cc)
+        db.session.flush()
+        record_curriculum_version(curr, f"Added course {cleaned['course_code']} - {cleaned['course_name']}.", current_user.id, increment=True)
+        log_audit_event(action='add_curriculum_course', description=f"Added {cleaned['course_code']} to curriculum '{curr.title}'.")
+        db.session.commit()
+        flash(f"Course '{cleaned['course_code']} - {cleaned['course_name']}' added (Weekly Hrs: {cleaned['total_weekly_hours']}, Total Marks: {cleaned['total_marks']}).", "success")
+    except Exception as e:
+        db.session.rollback()
+        flash(f"Failed to add course: {str(e)}", "error")
+
+    return redirect(url_for('hod.curriculum', curriculum_id=curr.id, department_id=curr.department_id))
+
+
+@hod_bp.route('/curriculum/courses/<int:course_id>/edit', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def edit_curriculum_course(course_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.curriculum'))
+
+    cc = CurriculumCourse.query.get_or_404(course_id)
+    curr = cc.curriculum
+    if not _authorize_curriculum_scope(curr):
+        abort(403)
+
+    cleaned, errors = validate_course_payload(request.form, curr.id, exclude_course_id=cc.id)
+    if errors:
+        flash("Validation error: " + " ".join(errors), "error")
+        return redirect(url_for('hod.curriculum', curriculum_id=curr.id, department_id=curr.department_id))
+
+    try:
+        for k, v in cleaned.items():
+            setattr(cc, k, v)
+        # Update linked Subject metadata without touching historical AttendanceRecords
+        if cc.linked_subject:
+            cc.linked_subject.name = cc.course_name
+            cc.linked_subject.code = cc.course_code
+            cc.linked_subject.credits = int(round(cc.credits or 0))
+            cc.linked_subject.subject_type = cc.subject_type
+        record_curriculum_version(curr, f"Edited course {cc.course_code} - {cc.course_name}.", current_user.id, increment=True)
+        log_audit_event(action='edit_curriculum_course', description=f"Updated {cc.course_code} in curriculum '{curr.title}'.")
+        db.session.commit()
+        flash(f"Course '{cc.course_code}' updated successfully.", "success")
+    except Exception as e:
+        db.session.rollback()
+        flash(f"Failed to update course: {str(e)}", "error")
+
+    return redirect(url_for('hod.curriculum', curriculum_id=curr.id, department_id=curr.department_id))
+
+
+@hod_bp.route('/curriculum/courses/<int:course_id>/remove', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def remove_or_archive_curriculum_course(course_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.curriculum'))
+
+    cc = CurriculumCourse.query.get_or_404(course_id)
+    curr = cc.curriculum
+    if not _authorize_curriculum_scope(curr):
+        abort(403)
+
+    mode = request.form.get('action_mode', 'archive').strip().lower()
+    code = cc.course_code
+
+    if mode == 'delete':
+        if cc.has_attendance_records:
+            flash(f"Cannot delete '{code}': it is already referenced by historical attendance records. Please archive it instead.", "error")
+            return redirect(url_for('hod.curriculum', curriculum_id=curr.id, department_id=curr.department_id))
+        try:
+            db.session.delete(cc)
+            record_curriculum_version(curr, f"Removed unused course {code}.", current_user.id, increment=True)
+            log_audit_event(action='delete_curriculum_course', description=f"Deleted course {code} from '{curr.title}'.")
+            db.session.commit()
+            flash(f"Course '{code}' removed permanently.", "success")
+        except Exception as e:
+            db.session.rollback()
+            flash(f"Failed to remove course: {str(e)}", "error")
+    else:
+        try:
+            cc.is_archived = not cc.is_archived
+            word = "Archived" if cc.is_archived else "Restored"
+            record_curriculum_version(curr, f"{word} course {code} (historical records preserved).", current_user.id, increment=True)
+            log_audit_event(action='archive_curriculum_course', description=f"{word} course {code} in '{curr.title}'.")
+            db.session.commit()
+            flash(f"Course '{code}' {word.lower()} successfully.", "success")
+        except Exception as e:
+            db.session.rollback()
+            flash(f"Failed to archive course: {str(e)}", "error")
+
+    return redirect(url_for('hod.curriculum', curriculum_id=curr.id, department_id=curr.department_id))
+
+
+@hod_bp.route('/curriculum/<int:curriculum_id>/sync', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def sync_curriculum(curriculum_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.curriculum', curriculum_id=curriculum_id))
+
+    curr = Curriculum.query.get_or_404(curriculum_id)
+    if not _authorize_curriculum_scope(curr):
+        abort(403)
+
+    class_ids = request.form.getlist('class_ids', type=int)
+    try:
+        created_cnt, updated_cnt, class_names = sync_curriculum_to_classes(curr, class_ids=class_ids or None)
+        if not class_names:
+            flash("No active classes matched this curriculum's year/section in your department.", "warning")
+            return redirect(url_for('hod.curriculum', curriculum_id=curr.id, department_id=curr.department_id))
+        log_audit_event(action='sync_curriculum', description=f"Synced '{curr.title}' to classes ({', '.join(class_names)}): {created_cnt} created, {updated_cnt} updated.")
+        db.session.commit()
+        flash(f"Synced to {len(class_names)} class(es) ({', '.join(class_names)}): {created_cnt} subject(s) created, {updated_cnt} updated.", "success")
+    except Exception as e:
+        db.session.rollback()
+        flash(f"Sync failed: {str(e)}", "error")
+
+    return redirect(url_for('hod.curriculum', curriculum_id=curr.id, department_id=curr.department_id))
+
+
+@hod_bp.route('/curriculum/template')
+@login_required
+@role_required('hod', 'admin')
+def download_curriculum_template():
+    fmt = request.args.get('format', 'csv').strip().lower()
+    buf, mimetype, filename = generate_curriculum_template(fmt)
+    return send_file(buf, mimetype=mimetype, as_attachment=True, download_name=filename)
+
+
+@hod_bp.route('/curriculum/<int:curriculum_id>/export')
+@login_required
+@role_required('hod', 'admin')
+def export_curriculum(curriculum_id):
+    curr = Curriculum.query.get_or_404(curriculum_id)
+    if not _authorize_curriculum_scope(curr):
+        abort(403)
+    fmt = request.args.get('format', 'csv').strip().lower()
+    buf, mimetype, filename = export_curriculum_data(curr, fmt)
+    return send_file(buf, mimetype=mimetype, as_attachment=True, download_name=filename)
+
+
+@hod_bp.route('/curriculum/<int:curriculum_id>/import-preview', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def import_curriculum_preview(curriculum_id):
+    ok, err = verify_csrf()
+    if not ok:
+        return jsonify({'success': False, 'error': err}), 400
+
+    curr = Curriculum.query.get_or_404(curriculum_id)
+    if not _authorize_curriculum_scope(curr):
+        return jsonify({'success': False, 'error': 'Unauthorized'}), 403
+
+    file = request.files.get('file')
+    if not file or not file.filename:
+        return jsonify({'success': False, 'error': 'Please upload a CSV or Excel (.xlsx) file.'}), 400
+
+    mapping_raw = request.form.get('column_mapping', '').strip()
+    column_mapping = None
+    if mapping_raw:
+        try:
+            column_mapping = json.loads(mapping_raw)
+        except Exception:
+            column_mapping = None
+
+    try:
+        valid_rows, errors, detected_columns = parse_and_validate_import(file, curr.id, column_mapping=column_mapping)
+        return jsonify({
+            'success': True,
+            'valid_rows': valid_rows,
+            'errors': errors,
+            'detected_columns': detected_columns,
+            'valid_count': len(valid_rows),
+            'error_count': len(errors)
+        })
+    except Exception as e:
+        return jsonify({'success': False, 'error': f"Failed to parse file: {str(e)}"}), 400
+
+
+@hod_bp.route('/curriculum/<int:curriculum_id>/import-commit', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def import_curriculum_commit(curriculum_id):
+    ok, err = verify_csrf()
+    if not ok:
+        return jsonify({'success': False, 'error': err}), 400
+
+    curr = Curriculum.query.get_or_404(curriculum_id)
+    if not _authorize_curriculum_scope(curr):
+        return jsonify({'success': False, 'error': 'Unauthorized'}), 403
+
+    payload = request.get_json(silent=True) or {}
+    rows = payload.get('rows', [])
+    if not rows:
+        return jsonify({'success': False, 'error': 'No valid rows provided for import.'}), 400
+
+    seen_codes = set()
+    validated = []
+    row_errors = []
+    for i, r in enumerate(rows, start=1):
+        cleaned, errs = validate_course_payload(r, curr.id, seen_codes=seen_codes)
+        if errs:
+            row_errors.append({'row': i, 'course_code': r.get('course_code', ''), 'errors': errs})
+        else:
+            validated.append(cleaned)
+
+    if row_errors:
+        return jsonify({'success': False, 'error': 'Validation failed during transactional commit.', 'errors': row_errors}), 400
+
+    try:
+        for item in validated:
+            db.session.add(CurriculumCourse(curriculum_id=curr.id, **item))
+        db.session.flush()
+        record_curriculum_version(curr, f"Imported {len(validated)} course(s) via bulk import.", current_user.id, increment=True)
+        log_audit_event(action='import_curriculum', description=f"Imported {len(validated)} courses into '{curr.title}'.")
+        db.session.commit()
+        return jsonify({'success': True, 'imported_count': len(validated)})
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'success': False, 'error': f"Transactional import failed: {str(e)}"}), 500
+
 

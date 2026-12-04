@@ -251,6 +251,9 @@ tr:last-child td{border-bottom:none}tr:hover td{background:rgba(91,45,142,.04);c
     <a href="{{ url_for('hod.subjects') }}" class="nav-item {% if request.endpoint == 'hod.subjects' %}active{% endif %}">
       <i class="fas fa-book-open"></i> <span>Subject Management</span>
     </a>
+    <a href="{{ url_for('hod.curriculum') }}" class="nav-item {% if request.endpoint == 'hod.curriculum' %}active{% endif %}">
+      <i class="fas fa-sitemap"></i> <span>Curriculum Management</span>
+    </a>
     {% endif %}
 
     {% if has_permission('view_students') %}
@@ -310,6 +313,7 @@ tr:last-child td{border-bottom:none}tr:hover td{background:rgba(91,45,142,.04);c
       {% endif %}
     </a>
     <a href="{{ url_for('student.dashboard') }}#subject-attendance" class="nav-item" id="nav-subject-attendance" onclick="handleStudentNavScroll(event, 'subject-attendance')"><i class="fas fa-book-open"></i> <span>Subject Attendance</span></a>
+    <a href="{{ url_for('student.curriculum') }}" class="nav-item {% if request.endpoint == 'student.curriculum' %}active{% endif %}" id="nav-student-curriculum"><i class="fas fa-sitemap"></i> <span>My Curriculum</span></a>
     <a href="{{ url_for('student.dashboard') }}#attendance-history" class="nav-item" id="nav-attendance-history" onclick="handleStudentNavScroll(event, 'attendance-history')"><i class="fas fa-clock-rotate-left"></i> <span>Attendance History</span></a>
     
     <div style="margin-top:auto; padding-top:40px;">
@@ -330,7 +334,7 @@ tr:last-child td{border-bottom:none}tr:hover td{background:rgba(91,45,142,.04);c
     <a href="{{ url_for('teacher.mark_attendance') }}" class="nav-item {% if request.endpoint == 'teacher.mark_attendance' %}active{% endif %}"><i class="fas fa-camera"></i> <span>Mark Attendance</span></a>
     <a href="{{ url_for('teacher.records') }}" class="nav-item {% if request.endpoint == 'teacher.records' %}active{% endif %}"><i class="fas fa-list-check"></i> <span>Records & Export</span></a>
     <!-- Classes & Lectures collapsible dropdown -->
-    <div class="nav-group {% if request.endpoint in ['teacher.classes','teacher.lectures','teacher.class_allotments','teacher.my_class'] %}open{% endif %}">
+    <div class="nav-group {% if request.endpoint in ['teacher.classes','teacher.lectures','teacher.class_allotments','teacher.my_class','teacher.class_curriculum'] %}open{% endif %}">
       <div class="nav-group-header nav-item" onclick="toggleNavGroup(this)" style="cursor:pointer">
         <i class="fas fa-chalkboard-user"></i>
         <span>Classes &amp; Lectures</span>
@@ -345,6 +349,11 @@ tr:last-child td{border-bottom:none}tr:hover td{background:rgba(91,45,142,.04);c
             <span class="n-badge" style="background:var(--brand); color:#fff; font-size:9px; padding:2px 5px; border-radius:8px; margin-left:auto; font-weight:700;">CT</span>
           {% endif %}
         </a>
+        {% if current_user.is_class_teacher or current_user.role == 'admin' %}
+        <a href="{{ url_for('teacher.class_curriculum') }}" class="nav-item nav-sub {% if request.endpoint == 'teacher.class_curriculum' %}active{% endif %}">
+          <i class="fas fa-sitemap"></i> <span>Class Curriculum</span>
+        </a>
+        {% endif %}
       </div>
     </div>
     <div style="margin-top:auto; padding-top:40px;">

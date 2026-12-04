@@ -249,8 +249,64 @@ def run_safe_migrations(app=None):
                 except Exception as ex:
                     print(f"  [Migration Index Notice] student_detention_statuses index: {ex}")
 
+            if 'curricula' in new_tables:
+                try:
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS idx_curr_dept_sem_status ON curricula (department_id, semester, is_archived)"))
+                    conn.commit()
+                except Exception as ex:
+                    print(f"  [Migration Index Notice] curricula index: {ex}")
+
+            if 'curriculum_courses' in new_tables:
+                try:
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS idx_cc_curr_code ON curriculum_courses (curriculum_id, course_code)"))
+                    conn.commit()
+                except Exception as ex:
+                    print(f"  [Migration Index Notice] curriculum_courses index: {ex}")
+
+        # Seed default academic years & department programs if empty (idempotent)
+        from models import AcademicYear, Program, Department
+        if AcademicYear.query.count() == 0:
+            db.session.add(AcademicYear(name='2025-2026', is_current=False, is_active=True))
+            db.session.add(AcademicYear(name='2026-2027', is_current=True, is_active=True))
+            db.session.commit()
+            print("  [Migration] Seeded default academic years (2025-2026, 2026-2027).")
+
+        if Program.query.count() == 0:
+            for d in Department.query.all():
+                prog_code = f"BTECH-{d.code.upper()}"
+                db.session.add(Program(
+                    department_id=d.id,
+                    code=prog_code,
+                    name=f"B.Tech in {d.name}",
+                    degree_type='B.Tech',
+                    duration_years=4,
+                    is_active=True
+                ))
+            db.session.commit()
+            print("  [Migration] Seeded default programs for existing departments.")
+
         print("  [Migration] Verified photo verification, notification, timetable & detention indexes.")
         print("✅ Safe migrations completed successfully.")
+
+def rollback_curriculum_migrations(app=None):
+    """
+    Rollback helper for Academic Curriculum Management tables.
+    CAUTION: Drops curriculum_version_logs, curriculum_courses, curricula, programs, academic_years.
+    """
+    from extensions import db
+    if app is None:
+        from app import create_app
+        app = create_app()
+
+    with app.app_context():
+        with db.engine.connect() as conn:
+            conn.execute(text("DROP TABLE IF EXISTS curriculum_version_logs"))
+            conn.execute(text("DROP TABLE IF EXISTS curriculum_courses"))
+            conn.execute(text("DROP TABLE IF EXISTS curricula"))
+            conn.execute(text("DROP TABLE IF EXISTS programs"))
+            conn.execute(text("DROP TABLE IF EXISTS academic_years"))
+            conn.commit()
+        print("⚠️ Rollback completed: dropped Academic Curriculum tables.")
 
 def rollback_photo_verification_migrations(app=None):
     """

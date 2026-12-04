@@ -1,0 +1,920 @@
+{% extends "base.html" %}
+{% block title %}Curriculum Management — {{ dept.name }} — SmartAttend{% endblock %}
+{% block page_title %}Curriculum Management{% endblock %}
+
+{% block content %}
+<style>
+.curr-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.curr-toolbar {
+  background: var(--bg1);
+  border: 1px solid var(--b0);
+  border-radius: 14px;
+  padding: 16px 20px;
+  margin-bottom: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+}
+.sem-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.sem-tab {
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1.5px solid var(--b0);
+  background: var(--bg1);
+  color: var(--t1);
+  font-size: 12.5px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: all 0.15s ease;
+}
+.sem-tab:hover { border-color: var(--brand); color: var(--brand); }
+.sem-tab.active { background: var(--brand); border-color: var(--brand); color: #fff; }
+.curr-cards-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.curr-card {
+  background: var(--bg1);
+  border: 1.5px solid var(--b0);
+  border-radius: 14px;
+  padding: 14px 16px;
+  text-decoration: none;
+  color: var(--t0);
+  transition: all 0.15s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.curr-card:hover { border-color: var(--brand); transform: translateY(-1px); }
+.curr-card.active { border-color: var(--brand); box-shadow: 0 4px 14px rgba(15,32,76,0.12); background: rgba(15,32,76,0.03); }
+.scheme-card {
+  background: var(--bg1);
+  border: 1px solid var(--b0);
+  border-radius: 16px;
+  overflow: hidden;
+  margin-bottom: 24px;
+}
+.scheme-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 980px;
+}
+.scheme-table th, .scheme-table td {
+  padding: 10px 10px;
+  border-bottom: 1px solid var(--b0);
+  border-right: 1px solid rgba(0,0,0,0.04);
+  font-size: 12.5px;
+}
+.scheme-table thead tr.group-head th {
+  background: rgba(15,32,76,0.06);
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  text-align: center;
+}
+.scheme-table thead tr.sub-head th {
+  background: var(--bg0);
+  color: var(--t2);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  text-align: center;
+}
+.scheme-table thead tr.sub-head th.left-align { text-align: left; }
+.num-cell { text-align: center; font-family: var(--font-mono); font-weight: 600; }
+.modal-overlay {
+  position: fixed; inset: 0; background: rgba(10,16,35,0.6);
+  backdrop-filter: blur(4px); display: none; align-items: center; justify-content: center;
+  z-index: 2000; padding: 16px;
+}
+.modal-overlay.active { display: flex; }
+.modal-box {
+  background: var(--bg1); border: 1px solid var(--b0); border-radius: 18px;
+  width: 100%; max-width: 680px; max-height: 92vh; overflow-y: auto;
+  box-shadow: 0 24px 60px rgba(0,0,0,0.3);
+}
+.modal-head {
+  padding: 18px 22px; border-bottom: 1px solid var(--b0);
+  display: flex; justify-content: space-between; align-items: center;
+  position: sticky; top: 0; background: var(--bg1); z-index: 5;
+}
+.modal-body { padding: 20px 22px; }
+.modal-footer {
+  padding: 14px 22px; border-top: 1px solid var(--b0);
+  display: flex; justify-content: flex-end; gap: 10px; background: var(--bg0);
+}
+.g3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.g5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+@media (max-width: 700px) {
+  .g3, .g5 { grid-template-columns: repeat(2, 1fr); }
+}
+</style>
+
+<div class="curr-header fu fu1">
+  <div>
+    <h1 style="font-family: var(--font-heading); font-size: 27px; font-weight: 800; color: var(--t0); margin-bottom: 4px;">
+      <i class="fas fa-sitemap" style="color: var(--brand); margin-right: 8px;"></i>Academic Curriculum Management
+    </h1>
+    <p style="font-size: 13.5px; color: var(--t2);">
+      Department of <strong>{{ dept.name }} ({{ dept.code }})</strong> &bull; University Teaching &amp; Evaluation Scheme
+    </p>
+  </div>
+  <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+    <a href="{{ url_for('hod.download_curriculum_template', format='csv') }}" class="btn bs btn-sm">
+      <i class="fas fa-file-csv"></i> CSV Template
+    </a>
+    <a href="{{ url_for('hod.download_curriculum_template', format='xlsx') }}" class="btn bs btn-sm">
+      <i class="fas fa-file-excel"></i> Excel Template
+    </a>
+    <button type="button" class="btn bp btn-sm" onclick="openModal('createCurriculumModal')">
+      <i class="fas fa-plus-circle"></i> New Curriculum
+    </button>
+  </div>
+</div>
+
+<!-- Filters Toolbar -->
+<form method="GET" action="{{ url_for('hod.curriculum') }}" class="curr-toolbar fu fu1">
+  {% if current_user.role == 'admin' and all_departments|length > 1 %}
+  <div class="fg" style="min-width: 210px; margin: 0;">
+    <label class="fl">Department</label>
+    <select name="department_id" class="fc" onchange="this.form.submit()">
+      {% for d in all_departments %}
+      <option value="{{ d.id }}" {% if d.id == dept.id %}selected{% endif %}>{{ d.name }} ({{ d.code }})</option>
+      {% endfor %}
+    </select>
+  </div>
+  {% endif %}
+  <div class="fg" style="min-width: 150px; margin: 0;">
+    <label class="fl">Academic Year</label>
+    <select name="academic_year" class="fc" onchange="this.form.submit()">
+      <option value="">All Academic Years</option>
+      {% for ay in academic_years %}
+      <option value="{{ ay.name }}" {% if selected_ay == ay.name %}selected{% endif %}>{{ ay.name }}{% if ay.is_current %} (Current){% endif %}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="fg" style="min-width: 220px; margin: 0;">
+    <label class="fl">Program</label>
+    <select name="program_id" class="fc" onchange="this.form.submit()">
+      <option value="">All Programs</option>
+      {% for p in programs %}
+      <option value="{{ p.id }}" {% if selected_program_id == p.id %}selected{% endif %}>{{ p.name }} ({{ p.code }})</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="fg" style="min-width: 140px; margin: 0;">
+    <label class="fl">Archived</label>
+    <select name="show_archived" class="fc" onchange="this.form.submit()">
+      <option value="0" {% if not show_archived %}selected{% endif %}>Active Only</option>
+      <option value="1" {% if show_archived %}selected{% endif %}>Include Archived</option>
+    </select>
+  </div>
+  {% if selected_ay or selected_program_id or selected_semester or show_archived %}
+  <a href="{{ url_for('hod.curriculum', department_id=dept.id if current_user.role == 'admin' else None) }}" class="btn bs btn-sm">
+    <i class="fas fa-rotate-left"></i> Reset
+  </a>
+  {% endif %}
+</form>
+
+<!-- Semester Tabs -->
+<div class="sem-tabs fu fu2">
+  <a href="{{ url_for('hod.curriculum', department_id=dept.id if current_user.role == 'admin' else None, academic_year=selected_ay, program_id=selected_program_id, show_archived='1' if show_archived else '0') }}"
+     class="sem-tab {% if not selected_semester %}active{% endif %}">All Semesters</a>
+  {% for sem in range(1, 9) %}
+  <a href="{{ url_for('hod.curriculum', department_id=dept.id if current_user.role == 'admin' else None, academic_year=selected_ay, program_id=selected_program_id, semester=sem, show_archived='1' if show_archived else '0') }}"
+     class="sem-tab {% if selected_semester == sem %}active{% endif %}">Sem {{ sem }}</a>
+  {% endfor %}
+</div>
+
+<!-- Curricula Cards Selector -->
+{% if curricula %}
+<div class="curr-cards-strip fu fu2">
+  {% for c in curricula %}
+  <a href="{{ url_for('hod.curriculum', curriculum_id=c.id, department_id=dept.id if current_user.role == 'admin' else None, academic_year=selected_ay, program_id=selected_program_id, semester=selected_semester, show_archived='1' if show_archived else '0') }}"
+     class="curr-card {% if active_curriculum and active_curriculum.id == c.id %}active{% endif %}">
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+      <span class="badge {% if c.is_archived %}bar{% elif c.status == 'Draft' %}bay{% else %}bag{% endif %}">{{ c.status }} &bull; v{{ c.version }}</span>
+      <span style="font-size: 11px; font-weight: 700; color: var(--t2);">Sem {{ c.semester }} &bull; {{ c.academic_year_label }}</span>
+    </div>
+    <div style="font-weight: 800; font-size: 14.5px;">{{ c.title }}</div>
+    <div style="font-size: 12px; color: var(--t2);">
+      {{ c.active_courses|length }} courses &bull; {{ c.total_credits }} credits &bull; {{ c.total_weekly_hours }} hrs/wk
+    </div>
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if active_curriculum %}
+<!-- Active Curriculum Details & Action Bar -->
+<div class="scheme-card fu fu3">
+  <div style="padding: 18px 22px; border-bottom: 1px solid var(--b0); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
+    <div>
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <h2 style="font-family: var(--font-heading); font-size: 20px; font-weight: 800; margin: 0;">{{ active_curriculum.title }}</h2>
+        <span class="badge {% if active_curriculum.is_archived %}bar{% else %}bag{% endif %}">{{ active_curriculum.status }} v{{ active_curriculum.version }}</span>
+      </div>
+      <div style="font-size: 12.5px; color: var(--t2); margin-top: 4px;">
+        {{ active_curriculum.institution }} &bull;
+        {% if active_curriculum.program %}{{ active_curriculum.program.name }} &bull; {% endif %}
+        AY {{ active_curriculum.academic_year_label }} &bull;
+        Year {{ active_curriculum.year_level }} &bull;
+        Semester {{ active_curriculum.semester }} &bull;
+        Section: {{ active_curriculum.section }}
+      </div>
+    </div>
+    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+      <button type="button" class="btn bp btn-sm" onclick="openModal('addCourseModal')">
+        <i class="fas fa-plus"></i> Add Course
+      </button>
+      <button type="button" class="btn bs btn-sm" onclick="openModal('importModal')">
+        <i class="fas fa-file-import"></i> Import CSV/Excel
+      </button>
+      <button type="button" class="btn bs btn-sm" onclick="openModal('syncModal')">
+        <i class="fas fa-rotate"></i> Sync to Classes
+      </button>
+      <a href="{{ url_for('hod.export_curriculum', curriculum_id=active_curriculum.id, format='csv') }}" class="btn bs btn-sm">
+        <i class="fas fa-download"></i> CSV
+      </a>
+      <a href="{{ url_for('hod.export_curriculum', curriculum_id=active_curriculum.id, format='xlsx') }}" class="btn bs btn-sm">
+        <i class="fas fa-file-excel"></i> Excel
+      </a>
+      <button type="button" class="btn bs btn-sm" onclick="openModal('editCurriculumModal')">
+        <i class="fas fa-pen"></i> Edit
+      </button>
+      <form method="POST" action="{{ url_for('hod.archive_curriculum', curriculum_id=active_curriculum.id) }}" style="display:inline; margin:0;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn bs btn-sm">
+          <i class="fas fa-box-archive"></i> {% if active_curriculum.is_archived %}Restore{% else %}Archive{% endif %}
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Live Search & Category Filter inside Curriculum Table -->
+  <div style="padding: 12px 22px; background: var(--bg0); border-bottom: 1px solid var(--b0); display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between;">
+    <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+      <input type="text" id="courseSearchInput" class="fc" placeholder="Search course code or name..." style="width: 230px; padding: 7px 12px; font-size: 12.5px;" oninput="filterCourseRows()">
+      <select id="courseCategoryFilter" class="fc" style="width: 190px; padding: 7px 12px; font-size: 12.5px;" onchange="filterCourseRows()">
+        <option value="">All Categories</option>
+        {% for cat in valid_categories %}
+        <option value="{{ cat|lower }}">{{ cat }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div style="font-size: 12.5px; color: var(--t2); font-weight: 600;">
+      Total: <strong>{{ active_courses|length }}</strong> courses &bull;
+      <strong>{{ active_curriculum.total_weekly_hours }}</strong> hrs/wk &bull;
+      <strong>{{ active_curriculum.total_credits }}</strong> credits &bull;
+      <strong>{{ active_curriculum.total_marks_sum }}</strong> marks
+    </div>
+  </div>
+
+  <!-- University Scheme Table -->
+  <div style="overflow-x: auto;">
+    <table class="scheme-table" id="curriculumSchemeTable">
+      <thead>
+        <tr class="group-head">
+          <th colspan="4" style="text-align: left;">Course Details</th>
+          <th colspan="5">Teaching Scheme (Hrs/Week &amp; Credits)</th>
+          <th colspan="6">Evaluation Scheme (Marks)</th>
+          <th rowspan="2" style="text-align: right;">Actions</th>
+        </tr>
+        <tr class="sub-head">
+          <th class="left-align">Code</th>
+          <th class="left-align">Course Name</th>
+          <th class="left-align">Category</th>
+          <th>Type</th>
+          <th>L</th>
+          <th>T</th>
+          <th>P</th>
+          <th>Hrs</th>
+          <th>Credits</th>
+          <th>TAE</th>
+          <th>CAE</th>
+          <th>ESE</th>
+          <th>INT</th>
+          <th>EXT</th>
+          <th>Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if active_courses %}
+          {% for cc in active_courses %}
+          <tr class="course-row" data-search="{{ (cc.course_code ~ ' ' ~ cc.course_name)|lower }}" data-category="{{ (cc.course_category or '')|lower }}">
+            <td><code>{{ cc.course_code }}</code></td>
+            <td>
+              <div style="font-weight: 700; color: var(--t0);">{{ cc.course_name }}</div>
+              {% if cc.linked_subject %}
+              <div style="font-size: 11px; color: #1E873B;"><i class="fas fa-link"></i> Linked to {{ cc.linked_subject.class_ref.full_name if cc.linked_subject.class_ref else 'Subject' }}</div>
+              {% endif %}
+            </td>
+            <td>{{ cc.course_category }}</td>
+            <td style="text-align: center;"><span class="badge bagr">{{ cc.subject_type }}</span></td>
+            <td class="num-cell">{{ cc.l_hours }}</td>
+            <td class="num-cell">{{ cc.t_hours }}</td>
+            <td class="num-cell">{{ cc.p_hours }}</td>
+            <td class="num-cell" style="color: var(--brand);">{{ cc.total_weekly_hours }}</td>
+            <td class="num-cell">{{ cc.credits }}</td>
+            <td class="num-cell">{{ cc.tae_marks }}</td>
+            <td class="num-cell">{{ cc.cae_marks }}</td>
+            <td class="num-cell">{{ cc.ese_marks }}</td>
+            <td class="num-cell">{{ cc.int_marks }}</td>
+            <td class="num-cell">{{ cc.ext_marks }}</td>
+            <td class="num-cell" style="font-weight: 800; color: var(--brand);">{{ cc.total_marks }}</td>
+            <td style="text-align: right; white-space: nowrap;">
+              <button type="button" class="btn bs btn-sm"
+                onclick="openEditCourseModal(this)"
+                data-id="{{ cc.id }}"
+                data-code="{{ cc.course_code }}"
+                data-name="{{ cc.course_name }}"
+                data-category="{{ cc.course_category }}"
+                data-type="{{ cc.subject_type }}"
+                data-l="{{ cc.l_hours }}"
+                data-t="{{ cc.t_hours }}"
+                data-p="{{ cc.p_hours }}"
+                data-credits="{{ cc.credits }}"
+                data-tae="{{ cc.tae_marks }}"
+                data-cae="{{ cc.cae_marks }}"
+                data-ese="{{ cc.ese_marks }}"
+                data-int="{{ cc.int_marks }}"
+                data-ext="{{ cc.ext_marks }}"
+                title="Edit Course">
+                <i class="fas fa-pen"></i>
+              </button>
+              <form method="POST" action="{{ url_for('hod.remove_or_archive_curriculum_course', course_id=cc.id) }}" style="display:inline; margin:0;" onsubmit="return confirm('Archive course {{ cc.course_code }}? Historical attendance is preserved.');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action_mode" value="archive">
+                <button type="submit" class="btn bs btn-sm" title="Archive Course"><i class="fas fa-box-archive"></i></button>
+              </form>
+              <form method="POST" action="{{ url_for('hod.remove_or_archive_curriculum_course', course_id=cc.id) }}" style="display:inline; margin:0;" onsubmit="return confirm('Delete course {{ cc.course_code }} permanently? Blocked if attendance exists.');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action_mode" value="delete">
+                <button type="submit" class="btn btn-sm" style="background: rgba(225,37,27,0.1); color:#C51F16; border:1px solid rgba(225,37,27,0.25);" title="Delete Course"><i class="fas fa-trash"></i></button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+          <tr style="background: rgba(15,32,76,0.04); font-weight: 800;">
+            <td colspan="4" style="text-align: right;">SCHEME TOTALS:</td>
+            <td class="num-cell">{{ active_courses|sum(attribute='l_hours') }}</td>
+            <td class="num-cell">{{ active_courses|sum(attribute='t_hours') }}</td>
+            <td class="num-cell">{{ active_courses|sum(attribute='p_hours') }}</td>
+            <td class="num-cell" style="color: var(--brand);">{{ active_curriculum.total_weekly_hours }}</td>
+            <td class="num-cell">{{ active_curriculum.total_credits }}</td>
+            <td class="num-cell">{{ active_courses|sum(attribute='tae_marks') }}</td>
+            <td class="num-cell">{{ active_courses|sum(attribute='cae_marks') }}</td>
+            <td class="num-cell">{{ active_courses|sum(attribute='ese_marks') }}</td>
+            <td class="num-cell">{{ active_courses|sum(attribute='int_marks') }}</td>
+            <td class="num-cell">{{ active_courses|sum(attribute='ext_marks') }}</td>
+            <td class="num-cell" style="color: var(--brand);">{{ active_curriculum.total_marks_sum }}</td>
+            <td></td>
+          </tr>
+        {% else %}
+          <tr>
+            <td colspan="16" style="text-align: center; padding: 40px 20px; color: var(--t2);">
+              No courses in this curriculum yet. Click <strong>Add Course</strong> or <strong>Import CSV/Excel</strong> to populate the scheme.
+            </td>
+          </tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Archived Courses & Version History -->
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px;" class="fu fu3">
+  <div class="scheme-card" style="padding: 18px 20px;">
+    <h3 style="font-family: var(--font-heading); font-size: 16px; font-weight: 800; margin-bottom: 10px;">
+      <i class="fas fa-clock-rotate-left" style="color: var(--brand); margin-right: 6px;"></i>Curriculum Version History
+    </h3>
+    {% if version_logs %}
+      {% for vl in version_logs %}
+      <div style="padding: 8px 0; border-bottom: 1px solid var(--b0); font-size: 12.5px;">
+        <div style="display:flex; justify-content:space-between;">
+          <strong>v{{ vl.version_number }}</strong>
+          <span style="color:var(--t2); font-size:11px;">{{ vl.created_at.strftime('%Y-%m-%d %H:%M') if vl.created_at else '' }}</span>
+        </div>
+        <div style="color:var(--t1); margin-top:2px;">{{ vl.change_summary }}</div>
+      </div>
+      {% endfor %}
+    {% else %}
+      <p style="font-size:12.5px; color:var(--t2);">No version history recorded yet.</p>
+    {% endif %}
+  </div>
+
+  {% if archived_courses %}
+  <div class="scheme-card" style="padding: 18px 20px;">
+    <h3 style="font-family: var(--font-heading); font-size: 16px; font-weight: 800; margin-bottom: 10px;">
+      <i class="fas fa-box-archive" style="color: #E67E22; margin-right: 6px;"></i>Archived Courses ({{ archived_courses|length }})
+    </h3>
+    {% for ac in archived_courses %}
+    <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid var(--b0); font-size:12.5px;">
+      <div><code>{{ ac.course_code }}</code> &mdash; <strong>{{ ac.course_name }}</strong></div>
+      <form method="POST" action="{{ url_for('hod.remove_or_archive_curriculum_course', course_id=ac.id) }}" style="margin:0;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action_mode" value="archive">
+        <button type="submit" class="btn bs btn-sm">Restore</button>
+      </form>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+
+{% else %}
+<div class="scheme-card fu fu2" style="text-align: center; padding: 60px 20px;">
+  <i class="fas fa-sitemap" style="font-size: 36px; color: var(--brand); opacity: 0.5; margin-bottom: 14px; display: block;"></i>
+  <h3 style="font-family: var(--font-heading); font-size: 20px; font-weight: 800; margin-bottom: 8px;">No Curriculum Found</h3>
+  <p style="font-size: 13.5px; color: var(--t2); margin-bottom: 18px;">Create a new semester curriculum for {{ dept.name }} to configure courses, teaching schemes, and evaluation marks.</p>
+  <button type="button" class="btn bp" onclick="openModal('createCurriculumModal')"><i class="fas fa-plus"></i> New Curriculum</button>
+</div>
+{% endif %}
+
+<!-- MODAL 1: Create Curriculum -->
+<div class="modal-overlay" id="createCurriculumModal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <strong style="font-size:16px;"><i class="fas fa-plus-circle" style="color:var(--brand); margin-right:6px;"></i>Create Academic Curriculum</strong>
+      <button type="button" class="icon-btn" onclick="closeModal('createCurriculumModal')"><i class="fas fa-xmark"></i></button>
+    </div>
+    <form method="POST" action="{{ url_for('hod.create_curriculum') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if current_user.role == 'admin' %}
+      <input type="hidden" name="department_id" value="{{ dept.id }}">
+      {% endif %}
+      <div class="modal-body">
+        <div class="fg">
+          <label class="fl">Institution</label>
+          <input type="text" name="institution" class="fc" value="GH Raisoni College of Engineering & Management" required>
+        </div>
+        <div class="fg">
+          <label class="fl">Curriculum Title *</label>
+          <input type="text" name="title" class="fc" placeholder="e.g. B.Tech {{ dept.code }} Sem 5 Scheme (2026-27)" required>
+        </div>
+        <div class="g3">
+          <div class="fg">
+            <label class="fl">Program</label>
+            <select name="program_id" class="fc">
+              {% for p in programs %}
+              <option value="{{ p.id }}">{{ p.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="fg">
+            <label class="fl">Academic Year *</label>
+            <select name="academic_year_id" class="fc" required>
+              {% for ay in academic_years %}
+              <option value="{{ ay.id }}" {% if ay.is_current %}selected{% endif %}>{{ ay.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="fg">
+            <label class="fl">Status</label>
+            <select name="status" class="fc">
+              <option value="Active">Active</option>
+              <option value="Draft">Draft</option>
+            </select>
+          </div>
+        </div>
+        <div class="g3">
+          <div class="fg">
+            <label class="fl">Year Level (1-4) *</label>
+            <select name="year_level" class="fc" required>
+              <option value="1">Year 1 (FY)</option>
+              <option value="2">Year 2 (SY)</option>
+              <option value="3" selected>Year 3 (TY)</option>
+              <option value="4">Year 4 (Final)</option>
+            </select>
+          </div>
+          <div class="fg">
+            <label class="fl">Semester (1-8) *</label>
+            <select name="semester" class="fc" required>
+              {% for sem in range(1, 9) %}
+              <option value="{{ sem }}" {% if selected_semester == sem %}selected{% endif %}>Semester {{ sem }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="fg">
+            <label class="fl">Section Scope</label>
+            <input type="text" name="section" class="fc" value="All" placeholder="All, A, B...">
+          </div>
+        </div>
+        <div class="fg">
+          <label class="fl">Notes / Revision Summary</label>
+          <textarea name="notes" class="fc" rows="2" placeholder="Optional scheme notes..."></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn bs" onclick="closeModal('createCurriculumModal')">Cancel</button>
+        <button type="submit" class="btn bp"><i class="fas fa-check"></i> Create Curriculum</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if active_curriculum %}
+<!-- MODAL 2: Edit Curriculum -->
+<div class="modal-overlay" id="editCurriculumModal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <strong style="font-size:16px;"><i class="fas fa-pen" style="color:var(--brand); margin-right:6px;"></i>Edit Curriculum Metadata</strong>
+      <button type="button" class="icon-btn" onclick="closeModal('editCurriculumModal')"><i class="fas fa-xmark"></i></button>
+    </div>
+    <form method="POST" action="{{ url_for('hod.edit_curriculum', curriculum_id=active_curriculum.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="modal-body">
+        <div class="fg">
+          <label class="fl">Institution</label>
+          <input type="text" name="institution" class="fc" value="{{ active_curriculum.institution }}" required>
+        </div>
+        <div class="fg">
+          <label class="fl">Curriculum Title *</label>
+          <input type="text" name="title" class="fc" value="{{ active_curriculum.title }}" required>
+        </div>
+        <div class="g3">
+          <div class="fg">
+            <label class="fl">Program</label>
+            <select name="program_id" class="fc">
+              {% for p in programs %}
+              <option value="{{ p.id }}" {% if active_curriculum.program_id == p.id %}selected{% endif %}>{{ p.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="fg">
+            <label class="fl">Academic Year</label>
+            <select name="academic_year_id" class="fc">
+              {% for ay in academic_years %}
+              <option value="{{ ay.id }}" {% if active_curriculum.academic_year_id == ay.id %}selected{% endif %}>{{ ay.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="fg">
+            <label class="fl">Status</label>
+            <select name="status" class="fc">
+              <option value="Active" {% if active_curriculum.status == 'Active' %}selected{% endif %}>Active</option>
+              <option value="Draft" {% if active_curriculum.status == 'Draft' %}selected{% endif %}>Draft</option>
+              <option value="Archived" {% if active_curriculum.status == 'Archived' %}selected{% endif %}>Archived</option>
+            </select>
+          </div>
+        </div>
+        <div class="g3">
+          <div class="fg">
+            <label class="fl">Year Level</label>
+            <input type="number" name="year_level" class="fc" min="1" max="4" value="{{ active_curriculum.year_level }}" required>
+          </div>
+          <div class="fg">
+            <label class="fl">Semester</label>
+            <input type="number" name="semester" class="fc" min="1" max="8" value="{{ active_curriculum.semester }}" required>
+          </div>
+          <div class="fg">
+            <label class="fl">Section</label>
+            <input type="text" name="section" class="fc" value="{{ active_curriculum.section }}">
+          </div>
+        </div>
+        <div class="fg">
+          <label class="fl">Notes</label>
+          <textarea name="notes" class="fc" rows="2">{{ active_curriculum.notes or '' }}</textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn bs" onclick="closeModal('editCurriculumModal')">Cancel</button>
+        <button type="submit" class="btn bp"><i class="fas fa-save"></i> Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL 3: Add Course -->
+<div class="modal-overlay" id="addCourseModal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <strong style="font-size:16px;"><i class="fas fa-book-medical" style="color:var(--brand); margin-right:6px;"></i>Add Course to {{ active_curriculum.title }}</strong>
+      <button type="button" class="icon-btn" onclick="closeModal('addCourseModal')"><i class="fas fa-xmark"></i></button>
+    </div>
+    <form method="POST" action="{{ url_for('hod.add_curriculum_course', curriculum_id=active_curriculum.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="modal-body">
+        <div class="g3">
+          <div class="fg">
+            <label class="fl">Course Code *</label>
+            <input type="text" name="course_code" class="fc" placeholder="e.g. CS501" style="text-transform:uppercase;" required>
+          </div>
+          <div class="fg" style="grid-column: span 2;">
+            <label class="fl">Course Name *</label>
+            <input type="text" name="course_name" class="fc" placeholder="e.g. Deep Learning" required>
+          </div>
+        </div>
+        <div class="g3">
+          <div class="fg">
+            <label class="fl">Course Category *</label>
+            <select name="course_category" class="fc" required>
+              {% for cat in valid_categories %}
+              <option value="{{ cat }}">{{ cat }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="fg">
+            <label class="fl">Subject Type *</label>
+            <select name="subject_type" class="fc" required>
+              {% for st in valid_subject_types %}
+              <option value="{{ st }}">{{ st }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="fg">
+            <label class="fl">Credits *</label>
+            <input type="number" step="0.5" min="0" max="20" name="credits" class="fc" value="4" required>
+          </div>
+        </div>
+        <div style="font-size:11px; font-weight:800; color:var(--brand); text-transform:uppercase; margin: 10px 0 6px;">Teaching Scheme (Weekly Hours)</div>
+        <div class="g3" style="grid-template-columns: repeat(4, 1fr);">
+          <div class="fg"><label class="fl">L (Lecture)</label><input type="number" min="0" name="l_hours" id="add_l" class="fc" value="3" oninput="calcAddTotals()"></div>
+          <div class="fg"><label class="fl">T (Tutorial)</label><input type="number" min="0" name="t_hours" id="add_t" class="fc" value="1" oninput="calcAddTotals()"></div>
+          <div class="fg"><label class="fl">P (Practical)</label><input type="number" min="0" name="p_hours" id="add_p" class="fc" value="0" oninput="calcAddTotals()"></div>
+          <div class="fg"><label class="fl">Weekly Hrs</label><input type="number" id="add_weekly" class="fc" value="4" readonly style="background:var(--bg0); font-weight:800;"></div>
+        </div>
+        <div style="font-size:11px; font-weight:800; color:var(--brand); text-transform:uppercase; margin: 10px 0 6px;">Evaluation Scheme (Marks)</div>
+        <div class="g5" style="grid-template-columns: repeat(6, 1fr);">
+          <div class="fg"><label class="fl">TAE</label><input type="number" min="0" name="tae_marks" id="add_tae" class="fc" value="20" oninput="calcAddTotals()"></div>
+          <div class="fg"><label class="fl">CAE</label><input type="number" min="0" name="cae_marks" id="add_cae" class="fc" value="20" oninput="calcAddTotals()"></div>
+          <div class="fg"><label class="fl">ESE</label><input type="number" min="0" name="ese_marks" id="add_ese" class="fc" value="60" oninput="calcAddTotals()"></div>
+          <div class="fg"><label class="fl">INT</label><input type="number" min="0" name="int_marks" id="add_int" class="fc" value="0" oninput="calcAddTotals()"></div>
+          <div class="fg"><label class="fl">EXT</label><input type="number" min="0" name="ext_marks" id="add_ext" class="fc" value="0" oninput="calcAddTotals()"></div>
+          <div class="fg"><label class="fl">Total</label><input type="number" id="add_total" class="fc" value="100" readonly style="background:var(--bg0); font-weight:800;"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn bs" onclick="closeModal('addCourseModal')">Cancel</button>
+        <button type="submit" class="btn bp"><i class="fas fa-check"></i> Add Course</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL 4: Edit Course -->
+<div class="modal-overlay" id="editCourseModal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <strong style="font-size:16px;"><i class="fas fa-pen" style="color:var(--brand); margin-right:6px;"></i>Edit Course</strong>
+      <button type="button" class="icon-btn" onclick="closeModal('editCourseModal')"><i class="fas fa-xmark"></i></button>
+    </div>
+    <form method="POST" id="editCourseForm" action="">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="modal-body">
+        <div class="g3">
+          <div class="fg">
+            <label class="fl">Course Code *</label>
+            <input type="text" name="course_code" id="edit_code" class="fc" style="text-transform:uppercase;" required>
+          </div>
+          <div class="fg" style="grid-column: span 2;">
+            <label class="fl">Course Name *</label>
+            <input type="text" name="course_name" id="edit_name" class="fc" required>
+          </div>
+        </div>
+        <div class="g3">
+          <div class="fg">
+            <label class="fl">Course Category *</label>
+            <select name="course_category" id="edit_category" class="fc" required>
+              {% for cat in valid_categories %}
+              <option value="{{ cat }}">{{ cat }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="fg">
+            <label class="fl">Subject Type *</label>
+            <select name="subject_type" id="edit_type" class="fc" required>
+              {% for st in valid_subject_types %}
+              <option value="{{ st }}">{{ st }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="fg">
+            <label class="fl">Credits *</label>
+            <input type="number" step="0.5" min="0" max="20" name="credits" id="edit_credits" class="fc" required>
+          </div>
+        </div>
+        <div class="g3" style="grid-template-columns: repeat(4, 1fr);">
+          <div class="fg"><label class="fl">L</label><input type="number" min="0" name="l_hours" id="edit_l" class="fc" oninput="calcEditTotals()"></div>
+          <div class="fg"><label class="fl">T</label><input type="number" min="0" name="t_hours" id="edit_t" class="fc" oninput="calcEditTotals()"></div>
+          <div class="fg"><label class="fl">P</label><input type="number" min="0" name="p_hours" id="edit_p" class="fc" oninput="calcEditTotals()"></div>
+          <div class="fg"><label class="fl">Weekly Hrs</label><input type="number" id="edit_weekly" class="fc" readonly style="background:var(--bg0); font-weight:800;"></div>
+        </div>
+        <div class="g5" style="grid-template-columns: repeat(6, 1fr);">
+          <div class="fg"><label class="fl">TAE</label><input type="number" min="0" name="tae_marks" id="edit_tae" class="fc" oninput="calcEditTotals()"></div>
+          <div class="fg"><label class="fl">CAE</label><input type="number" min="0" name="cae_marks" id="edit_cae" class="fc" oninput="calcEditTotals()"></div>
+          <div class="fg"><label class="fl">ESE</label><input type="number" min="0" name="ese_marks" id="edit_ese" class="fc" oninput="calcEditTotals()"></div>
+          <div class="fg"><label class="fl">INT</label><input type="number" min="0" name="int_marks" id="edit_int" class="fc" oninput="calcEditTotals()"></div>
+          <div class="fg"><label class="fl">EXT</label><input type="number" min="0" name="ext_marks" id="edit_ext" class="fc" oninput="calcEditTotals()"></div>
+          <div class="fg"><label class="fl">Total</label><input type="number" id="edit_total" class="fc" readonly style="background:var(--bg0); font-weight:800;"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn bs" onclick="closeModal('editCourseModal')">Cancel</button>
+        <button type="submit" class="btn bp"><i class="fas fa-save"></i> Save Course</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL 5: Sync to Classes -->
+<div class="modal-overlay" id="syncModal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <strong style="font-size:16px;"><i class="fas fa-rotate" style="color:var(--brand); margin-right:6px;"></i>Sync Curriculum Courses to Classes</strong>
+      <button type="button" class="icon-btn" onclick="closeModal('syncModal')"><i class="fas fa-xmark"></i></button>
+    </div>
+    <form method="POST" action="{{ url_for('hod.sync_curriculum', curriculum_id=active_curriculum.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="modal-body">
+        <p style="font-size:13px; color:var(--t1); margin-bottom:12px;">
+          Creates or updates operational <strong>Subject</strong> records for the selected classes so Attendance, Timetable, and Faculty Allotment reference these curriculum courses without duplicating existing subjects.
+        </p>
+        <div style="display:grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap:8px; max-height:220px; overflow-y:auto;">
+          {% for c in dept_classes %}
+          <label style="display:flex; align-items:center; gap:8px; padding:8px 10px; border:1px solid var(--b0); border-radius:8px; font-size:12.5px; cursor:pointer;">
+            <input type="checkbox" name="class_ids" value="{{ c.id }}" {% if c.year == active_curriculum.year_level and (active_curriculum.section == 'All' or active_curriculum.section|lower == c.section|lower) %}checked{% endif %}>
+            <span>{{ c.full_name }} (Yr {{ c.year }})</span>
+          </label>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn bs" onclick="closeModal('syncModal')">Cancel</button>
+        <button type="submit" class="btn bp"><i class="fas fa-rotate"></i> Sync Subjects</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL 6: Bulk CSV / Excel Import -->
+<div class="modal-overlay" id="importModal">
+  <div class="modal-box" style="max-width: 780px;">
+    <div class="modal-head">
+      <strong style="font-size:16px;"><i class="fas fa-file-import" style="color:var(--brand); margin-right:6px;"></i>Import Curriculum (CSV / Excel)</strong>
+      <button type="button" class="icon-btn" onclick="closeModal('importModal')"><i class="fas fa-xmark"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="fg">
+        <label class="fl">Select CSV or Excel (.xlsx) File *</label>
+        <input type="file" id="importFileInput" class="fc" accept=".csv,.xlsx,.xls">
+      </div>
+      <div style="display:flex; gap:8px; margin-bottom:14px;">
+        <button type="button" class="btn bs btn-sm" onclick="previewCurriculumImport()">
+          <i class="fas fa-magnifying-glass"></i> Validate &amp; Preview
+        </button>
+      </div>
+      <div id="importPreviewArea" style="display:none;">
+        <div id="importSummaryBanner" style="padding:10px 14px; border-radius:10px; font-size:13px; margin-bottom:12px;"></div>
+        <div id="importErrorsBox" style="display:none; max-height:160px; overflow-y:auto; margin-bottom:12px; border:1px solid rgba(225,37,27,0.3); border-radius:10px; padding:10px; font-size:12px; color:#C51F16;"></div>
+        <div id="importValidBox" style="max-height:180px; overflow-y:auto; border:1px solid var(--b0); border-radius:10px; padding:10px; font-size:12px;"></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn bs" onclick="closeModal('importModal')">Close</button>
+      <button type="button" class="btn bp" id="importCommitBtn" style="display:none;" onclick="commitCurriculumImport()">
+        <i class="fas fa-check"></i> Import Valid Courses
+      </button>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<script>
+let validatedImportRows = [];
+
+function openModal(id) { document.getElementById(id).classList.add('active'); }
+function closeModal(id) { document.getElementById(id).classList.remove('active'); }
+
+function calcAddTotals() {
+  const l = parseInt(document.getElementById('add_l').value || 0, 10);
+  const t = parseInt(document.getElementById('add_t').value || 0, 10);
+  const p = parseInt(document.getElementById('add_p').value || 0, 10);
+  document.getElementById('add_weekly').value = l + t + p;
+
+  const tae = parseInt(document.getElementById('add_tae').value || 0, 10);
+  const cae = parseInt(document.getElementById('add_cae').value || 0, 10);
+  const ese = parseInt(document.getElementById('add_ese').value || 0, 10);
+  const intm = parseInt(document.getElementById('add_int').value || 0, 10);
+  const extm = parseInt(document.getElementById('add_ext').value || 0, 10);
+  document.getElementById('add_total').value = tae + cae + ese + intm + extm;
+}
+
+function calcEditTotals() {
+  const l = parseInt(document.getElementById('edit_l').value || 0, 10);
+  const t = parseInt(document.getElementById('edit_t').value || 0, 10);
+  const p = parseInt(document.getElementById('edit_p').value || 0, 10);
+  document.getElementById('edit_weekly').value = l + t + p;
+
+  const tae = parseInt(document.getElementById('edit_tae').value || 0, 10);
+  const cae = parseInt(document.getElementById('edit_cae').value || 0, 10);
+  const ese = parseInt(document.getElementById('edit_ese').value || 0, 10);
+  const intm = parseInt(document.getElementById('edit_int').value || 0, 10);
+  const extm = parseInt(document.getElementById('edit_ext').value || 0, 10);
+  document.getElementById('edit_total').value = tae + cae + ese + intm + extm;
+}
+
+function openEditCourseModal(btn) {
+  const id = btn.getAttribute('data-id');
+  document.getElementById('editCourseForm').action = `/hod/curriculum/courses/${id}/edit`;
+  document.getElementById('edit_code').value = btn.getAttribute('data-code');
+  document.getElementById('edit_name').value = btn.getAttribute('data-name');
+  document.getElementById('edit_category').value = btn.getAttribute('data-category');
+  document.getElementById('edit_type').value = btn.getAttribute('data-type');
+  document.getElementById('edit_l').value = btn.getAttribute('data-l');
+  document.getElementById('edit_t').value = btn.getAttribute('data-t');
+  document.getElementById('edit_p').value = btn.getAttribute('data-p');
+  document.getElementById('edit_credits').value = btn.getAttribute('data-credits');
+  document.getElementById('edit_tae').value = btn.getAttribute('data-tae');
+  document.getElementById('edit_cae').value = btn.getAttribute('data-cae');
+  document.getElementById('edit_ese').value = btn.getAttribute('data-ese');
+  document.getElementById('edit_int').value = btn.getAttribute('data-int');
+  document.getElementById('edit_ext').value = btn.getAttribute('data-ext');
+  calcEditTotals();
+  openModal('editCourseModal');
+}
+
+function filterCourseRows() {
+  const q = (document.getElementById('courseSearchInput').value || '').toLowerCase().trim();
+  const cat = (document.getElementById('courseCategoryFilter').value || '').toLowerCase().trim();
+  document.querySelectorAll('#curriculumSchemeTable tbody tr.course-row').forEach(tr => {
+    const s = tr.getAttribute('data-search') || '';
+    const c = tr.getAttribute('data-category') || '';
+    tr.style.display = ((!q || s.includes(q)) && (!cat || c === cat)) ? '' : 'none';
+  });
+}
+
+{% if active_curriculum %}
+async function previewCurriculumImport() {
+  const inp = document.getElementById('importFileInput');
+  if (!inp.files || !inp.files[0]) { alert('Select a CSV or Excel file first.'); return; }
+  const fd = new FormData();
+  fd.append('file', inp.files[0]);
+  fd.append('csrf_token', '{{ csrf_token() }}');
+  const res = await fetch("{{ url_for('hod.import_curriculum_preview', curriculum_id=active_curriculum.id) }}", { method: 'POST', body: fd });
+  const data = await res.json();
+  document.getElementById('importPreviewArea').style.display = 'block';
+  const banner = document.getElementById('importSummaryBanner');
+  const errBox = document.getElementById('importErrorsBox');
+  const valBox = document.getElementById('importValidBox');
+  const commitBtn = document.getElementById('importCommitBtn');
+
+  if (!data.success) {
+    banner.style.background = 'rgba(225,37,27,0.1)';
+    banner.innerText = data.error || 'Import failed.';
+    commitBtn.style.display = 'none';
+    return;
+  }
+
+  validatedImportRows = data.valid_rows || [];
+  banner.style.background = data.error_count > 0 ? 'rgba(230,126,34,0.12)' : 'rgba(45,168,79,0.12)';
+  banner.innerHTML = `<strong>Valid rows:</strong> ${data.valid_count} &bull; <strong>Invalid rows:</strong> ${data.error_count}`;
+
+  if (data.errors && data.errors.length > 0) {
+    errBox.style.display = 'block';
+    errBox.innerHTML = '<strong>Validation Errors:</strong><br>' + data.errors.map(e => `Row ${e.row} (${e.course_code || 'N/A'}): ${e.errors.join(' ')}`).join('<br>');
+  } else {
+    errBox.style.display = 'none';
+  }
+
+  valBox.innerHTML = validatedImportRows.length
+    ? '<strong>Ready to import:</strong><br>' + validatedImportRows.map(r => `${r.course_code} - ${r.course_name} (${r.l_hours}/${r.t_hours}/${r.p_hours}, ${r.credits} cr, ${r.total_marks} marks)`).join('<br>')
+    : 'No valid rows detected.';
+
+  commitBtn.style.display = validatedImportRows.length > 0 ? 'inline-flex' : 'none';
+}
+
+async function commitCurriculumImport() {
+  if (!validatedImportRows.length) return;
+  const res = await fetch("{{ url_for('hod.import_curriculum_commit', curriculum_id=active_curriculum.id) }}", {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token() }}' },
+    body: JSON.stringify({ rows: validatedImportRows })
+  });
+  const data = await res.json();
+  if (data.success) {
+    window.location.reload();
+  } else {
+    alert(data.error || 'Import failed.');
+  }
+}
+{% endif %}
+</script>
+{% endblock %}

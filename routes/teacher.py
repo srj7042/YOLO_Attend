@@ -5,7 +5,8 @@ from models import (
     User, Class, Subject, Student, StudentTrainingImage, AttendanceRecord,
     ApprovalRequest, Department, ClassTeacherAssignment, SubjectTeacherAssignment,
     PhotoVerificationRequest, StudentPhotoSubmissionImage, PhotoReviewHistory,
-    Notification, AuditLog, TimetableEntry, StudentDetentionStatus
+    Notification, AuditLog, TimetableEntry, StudentDetentionStatus,
+    Curriculum, CurriculumCourse
 )
 from extensions import db
 from datetime import datetime, date, timedelta
@@ -2153,5 +2154,88 @@ def monthly_register(subject_id):
         total_conducted=total_conducted_month,
         syllabus_list=syllabus_list
     )
+
+
+@teacher_bp.route('/class-curriculum')
+@teacher_bp.route('/class-curriculum/<int:class_id>')
+@login_required
+@teacher_required
+def class_curriculum(class_id=None):
+    """
+    Class Teacher Class Curriculum Console (Read-Only Curriculum Scheme + Faculty Link):
+    Strictly scoped to classes where current_user is the active Class Teacher.
+    """
+    active_ctas = ClassTeacherAssignment.query.filter_by(
+        teacher_id=current_user.id,
+        is_active=True
+    ).all()
+    assigned_classes = [a.class_ref for a in active_ctas if a.class_ref and a.class_ref.is_active]
+
+    if current_user.role == 'admin':
+        assigned_classes = Class.query.filter_by(is_active=True).order_by(Class.year.asc(), Class.section.asc()).all()
+
+    if not assigned_classes:
+        flash("You are not currently assigned as a Class Teacher for any active class.", "warning")
+        return render_template(
+            'teacher/class_curriculum.html',
+            assigned_classes=[],
+            current_class=None,
+            curricula=[],
+            active_curriculum=None,
+            course_rows=[]
+        )
+
+    current_class = None
+    if class_id:
+        current_class = next((c for c in assigned_classes if c.id == class_id), None)
+        if not current_class and current_user.role != 'admin':
+            abort(403)
+    if not current_class:
+        current_class = assigned_classes[0]
+
+    # Match active curricula for this class's department, year level, and section ('All' or class section)
+    curr_q = Curriculum.query.filter(
+        Curriculum.department_id == current_class.department_id,
+        Curriculum.is_archived == False,
+        Curriculum.year_level == (current_class.year or 1),
+        or_(
+            func.lower(Curriculum.section) == 'all',
+            func.lower(Curriculum.section) == (current_class.section or '').lower()
+        )
+    )
+    selected_semester = request.args.get('semester', type=int)
+    if selected_semester:
+        curr_q = curr_q.filter(Curriculum.semester == selected_semester)
+
+    curricula = curr_q.order_by(Curriculum.semester.asc(), Curriculum.version.desc()).all()
+    selected_curr_id = request.args.get('curriculum_id', type=int)
+    active_curriculum = next((c for c in curricula if c.id == selected_curr_id), None) if selected_curr_id else (curricula[0] if curricula else None)
+
+    # Pair each CurriculumCourse with operational Subject & assigned faculty in current_class
+    course_rows = []
+    if active_curriculum:
+        class_subjects = Subject.query.filter_by(class_id=current_class.id).all()
+        subj_by_code = {(s.code or '').lower(): s for s in class_subjects if s.code}
+        subj_by_name = {(s.name or '').lower(): s for s in class_subjects if s.name}
+
+        for cc in active_curriculum.active_courses:
+            matched_subj = subj_by_code.get(cc.course_code.lower()) or subj_by_name.get(cc.course_name.lower())
+            faculty_names = [t.name for t in matched_subj.active_teachers] if matched_subj else []
+            course_rows.append({
+                'course': cc,
+                'subject': matched_subj,
+                'faculty_names': faculty_names
+            })
+
+    return render_template(
+        'teacher/class_curriculum.html',
+        assigned_classes=assigned_classes,
+        current_class=current_class,
+        curricula=curricula,
+        active_curriculum=active_curriculum,
+        course_rows=course_rows,
+        selected_semester=selected_semester
+    )
+
 
 

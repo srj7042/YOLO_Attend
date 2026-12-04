@@ -1,7 +1,8 @@
 from flask import Blueprint, render_template, redirect, url_for, request, flash, send_file, jsonify, abort, make_response
 from flask_login import login_required, current_user
 from functools import wraps
-from models import User, Class, Subject, Student, AttendanceRecord, Department
+from models import User, Class, Subject, Student, AttendanceRecord, Department, Curriculum, CurriculumCourse
+from sqlalchemy import or_, func
 from extensions import db
 from datetime import datetime, date
 import os
@@ -620,4 +621,61 @@ def serve_student_verification_thumb(image_id):
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['Cache-Control'] = 'private, max-age=3600'
     return response
+
+
+@student_bp.route('/curriculum')
+@login_required
+@student_required
+def curriculum():
+    """Read-only curriculum view for the logged-in student's enrolled class/department/year."""
+    student = current_user.student_profile
+    if not student:
+        student = Student.query.filter(
+            (Student.student_id == current_user.username) |
+            (Student.roll_number == current_user.username)
+        ).first()
+
+    if not student or not student.class_ref:
+        return render_template(
+            'student/curriculum.html',
+            student=student,
+            cls=None,
+            curricula=[],
+            active_curriculum=None,
+            course_rows=[]
+        )
+
+    cls = student.class_ref
+    curricula = Curriculum.query.filter(
+        Curriculum.department_id == cls.department_id,
+        Curriculum.is_archived == False,
+        Curriculum.year_level == (cls.year or 1),
+        or_(
+            func.lower(Curriculum.section) == 'all',
+            func.lower(Curriculum.section) == (cls.section or '').lower()
+        )
+    ).order_by(Curriculum.semester.asc(), Curriculum.version.desc()).all()
+
+    selected_curr_id = request.args.get('curriculum_id', type=int)
+    active_curriculum = next((c for c in curricula if c.id == selected_curr_id), None) if selected_curr_id else (curricula[0] if curricula else None)
+
+    course_rows = []
+    if active_curriculum:
+        class_subjects = Subject.query.filter_by(class_id=cls.id).all()
+        subj_by_code = {(s.code or '').lower(): s for s in class_subjects if s.code}
+        subj_by_name = {(s.name or '').lower(): s for s in class_subjects if s.name}
+        for cc in active_curriculum.active_courses:
+            matched_subj = subj_by_code.get(cc.course_code.lower()) or subj_by_name.get(cc.course_name.lower())
+            faculty_names = [t.name for t in matched_subj.active_teachers] if matched_subj else []
+            course_rows.append({'course': cc, 'faculty_names': faculty_names})
+
+    return render_template(
+        'student/curriculum.html',
+        student=student,
+        cls=cls,
+        curricula=curricula,
+        active_curriculum=active_curriculum,
+        course_rows=course_rows
+    )
+
 

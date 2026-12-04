@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}My Curriculum — SmartAttend{% endblock %}
+{% block page_title %}My Curriculum{% endblock %}
+
+{% block content %}
+<style>
+.scheme-card { background: var(--bg1); border: 1px solid var(--b0); border-radius: 16px; overflow: hidden; margin-bottom: 20px; }
+.scheme-table { width: 100%; border-collapse: collapse; min-width: 860px; }
+.scheme-table th, .scheme-table td { padding: 10px; border-bottom: 1px solid var(--b0); border-right: 1px solid rgba(0,0,0,0.04); font-size: 12.5px; }
+.scheme-table thead tr.group-head th { background: rgba(15,32,76,0.06); color: var(--brand); font-size: 11px; font-weight: 800; text-transform: uppercase; text-align: center; }
+.scheme-table thead tr.sub-head th { background: var(--bg0); color: var(--t2); font-size: 11px; font-weight: 700; text-transform: uppercase; text-align: center; }
+.scheme-table thead tr.sub-head th.left-align { text-align: left; }
+.num-cell { text-align: center; font-family: var(--font-mono); font-weight: 600; }
+</style>
+
+<div class="fu fu1" style="margin-bottom:20px;">
+  <h1 style="font-family:var(--font-heading); font-size:26px; font-weight:800; color:var(--t0); margin-bottom:4px;">
+    <i class="fas fa-sitemap" style="color:var(--brand); margin-right:8px;"></i>My Academic Curriculum
+  </h1>
+  {% if cls %}
+  <p style="font-size:13.5px; color:var(--t2);">
+    Class: <strong>{{ cls.full_name }}</strong> &bull; Year {{ cls.year }} &bull; {{ cls.department.name if cls.department else '' }}
+  </p>
+  {% endif %}
+</div>
+
+{% if active_curriculum %}
+<div class="scheme-card fu fu2">
+  <div style="padding:16px 20px; border-bottom:1px solid var(--b0); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+    <div>
+      <strong style="font-size:17px;">{{ active_curriculum.title }}</strong>
+      <div style="font-size:12px; color:var(--t2); margin-top:2px;">
+        AY {{ active_curriculum.academic_year_label }} &bull; Semester {{ active_curriculum.semester }} &bull; Total Credits: {{ active_curriculum.total_credits }}
+      </div>
+    </div>
+    {% if curricula|length > 1 %}
+    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+      {% for c in curricula %}
+      <a href="{{ url_for('student.curriculum', curriculum_id=c.id) }}" class="btn btn-sm {% if c.id == active_curriculum.id %}bp{% else %}bs{% endif %}">Sem {{ c.semester }}</a>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+  <div style="overflow-x:auto;">
+    <table class="scheme-table">
+      <thead>
+        <tr class="group-head">
+          <th colspan="4" style="text-align:left;">Course &amp; Faculty</th>
+          <th colspan="5">Teaching Scheme</th>
+          <th colspan="6">Evaluation Scheme</th>
+        </tr>
+        <tr class="sub-head">
+          <th class="left-align">Code</th>
+          <th class="left-align">Course Name</th>
+          <th class="left-align">Category</th>
+          <th class="left-align">Faculty</th>
+          <th>L</th><th>T</th><th>P</th><th>Hrs</th><th>Credits</th>
+          <th>TAE</th><th>CAE</th><th>ESE</th><th>INT</th><th>EXT</th><th>Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in course_rows %}
+        {% set cc = row.course %}
+        <tr>
+          <td><code>{{ cc.course_code }}</code></td>
+          <td><strong>{{ cc.course_name }}</strong> <small style="color:var(--t2);">({{ cc.subject_type }})</small></td>
+          <td>{{ cc.course_category }}</td>
+          <td>{{ row.faculty_names|join(', ') if row.faculty_names else 'TBA' }}</td>
+          <td class="num-cell">{{ cc.l_hours }}</td>
+          <td class="num-cell">{{ cc.t_hours }}</td>
+          <td class="num-cell">{{ cc.p_hours }}</td>
+          <td class="num-cell">{{ cc.total_weekly_hours }}</td>
+          <td class="num-cell">{{ cc.credits }}</td>
+          <td class="num-cell">{{ cc.tae_marks }}</td>
+          <td class="num-cell">{{ cc.cae_marks }}</td>
+          <td class="num-cell">{{ cc.ese_marks }}</td>
+          <td class="num-cell">{{ cc.int_marks }}</td>
+          <td class="num-cell">{{ cc.ext_marks }}</td>
+          <td class="num-cell" style="font-weight:800; color:var(--brand);">{{ cc.total_marks }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="scheme-card fu fu2" style="text-align:center; padding:50px 20px; color:var(--t2);">
+  <i class="fas fa-sitemap" style="font-size:32px; opacity:0.5; margin-bottom:10px; display:block;"></i>
+  No active curriculum is published for your class yet.
+</div>
+{% endif %}
+{% endblock %}

@@ -795,3 +795,174 @@ class StudentDetentionStatus(db.Model):
             return 'bg-success text-white'
         return 'bg-warning text-dark'
 
+
+# =====================================================================
+# ACADEMIC CURRICULUM MANAGEMENT MODELS
+# =====================================================================
+
+class AcademicYear(db.Model):
+    __tablename__ = 'academic_years'
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(30), unique=True, nullable=False)  # e.g., '2026-2027'
+    is_current = db.Column(db.Boolean, default=False, nullable=False)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class Program(db.Model):
+    __tablename__ = 'programs'
+    id = db.Column(db.Integer, primary_key=True)
+    department_id = db.Column(db.Integer, db.ForeignKey('departments.id', ondelete='CASCADE'), nullable=False, index=True)
+    code = db.Column(db.String(30), nullable=False)  # e.g., 'BTECH-AIML'
+    name = db.Column(db.String(150), nullable=False)  # e.g., 'B.Tech in AI & Machine Learning'
+    degree_type = db.Column(db.String(40), default='B.Tech')
+    duration_years = db.Column(db.Integer, default=4)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    department = db.relationship('Department', backref=db.backref('programs', lazy=True, cascade='all, delete-orphan'))
+
+    __table_args__ = (
+        db.UniqueConstraint('department_id', 'code', name='uq_program_dept_code'),
+    )
+
+
+class Curriculum(db.Model):
+    __tablename__ = 'curricula'
+    id = db.Column(db.Integer, primary_key=True)
+    institution = db.Column(db.String(200), default='GH Raisoni College of Engineering & Management', nullable=False)
+    department_id = db.Column(db.Integer, db.ForeignKey('departments.id', ondelete='CASCADE'), nullable=False, index=True)
+    program_id = db.Column(db.Integer, db.ForeignKey('programs.id', ondelete='SET NULL'), nullable=True, index=True)
+    academic_year_id = db.Column(db.Integer, db.ForeignKey('academic_years.id', ondelete='SET NULL'), nullable=True, index=True)
+    academic_year_label = db.Column(db.String(30), nullable=False, default='2026-2027')
+    year_level = db.Column(db.Integer, nullable=False, default=1)  # 1=FY, 2=SY, 3=TY, 4=Final
+    semester = db.Column(db.Integer, nullable=False, default=1)    # 1..8
+    section = db.Column(db.String(20), nullable=True, default='All')  # 'All', 'A', 'B', etc.
+    version = db.Column(db.Integer, nullable=False, default=1)
+    title = db.Column(db.String(180), nullable=False)
+    status = db.Column(db.String(20), nullable=False, default='Active', index=True)  # 'Draft', 'Active', 'Archived'
+    is_archived = db.Column(db.Boolean, default=False, nullable=False, index=True)
+    notes = db.Column(db.Text, nullable=True)
+    created_by_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    department = db.relationship('Department', backref=db.backref('curricula', lazy=True, cascade='all, delete-orphan'))
+    program = db.relationship('Program', backref=db.backref('curricula', lazy=True))
+    academic_year_ref = db.relationship('AcademicYear', backref=db.backref('curricula', lazy=True))
+    created_by = db.relationship('User', foreign_keys=[created_by_id])
+    courses = db.relationship('CurriculumCourse', backref='curriculum', lazy=True, cascade='all, delete-orphan', order_by='CurriculumCourse.course_code.asc()')
+    version_logs = db.relationship('CurriculumVersionLog', backref='curriculum', lazy=True, cascade='all, delete-orphan', order_by='CurriculumVersionLog.version_number.desc(), CurriculumVersionLog.created_at.desc()')
+
+    __table_args__ = (
+        db.Index('idx_curr_dept_sem_status', 'department_id', 'semester', 'is_archived'),
+    )
+
+    @property
+    def active_courses(self):
+        return [c for c in self.courses if not c.is_archived]
+
+    @property
+    def total_credits(self):
+        return round(sum(c.credits or 0 for c in self.active_courses), 2)
+
+    @property
+    def total_weekly_hours(self):
+        return sum(c.total_weekly_hours or 0 for c in self.active_courses)
+
+    @property
+    def total_marks_sum(self):
+        return sum(c.total_marks or 0 for c in self.active_courses)
+
+
+class CurriculumCourse(db.Model):
+    __tablename__ = 'curriculum_courses'
+    id = db.Column(db.Integer, primary_key=True)
+    curriculum_id = db.Column(db.Integer, db.ForeignKey('curricula.id', ondelete='CASCADE'), nullable=False, index=True)
+    course_code = db.Column(db.String(30), nullable=False)
+    course_name = db.Column(db.String(150), nullable=False)
+    course_category = db.Column(db.String(60), nullable=False, default='Core')  # Core, Professional Elective, Open Elective, Laboratory, Project, Audit
+    subject_type = db.Column(db.String(30), nullable=False, default='Theory')  # Theory, Practical, Theory + Practical, Elective
+
+    # Teaching Scheme (Weekly Hours)
+    l_hours = db.Column(db.Integer, nullable=False, default=3)
+    t_hours = db.Column(db.Integer, nullable=False, default=0)
+    p_hours = db.Column(db.Integer, nullable=False, default=0)
+    total_weekly_hours = db.Column(db.Integer, nullable=False, default=3)
+    credits = db.Column(db.Float, nullable=False, default=4.0)
+
+    # Evaluation / Assessment Scheme (Marks)
+    tae_marks = db.Column(db.Integer, nullable=False, default=20)
+    cae_marks = db.Column(db.Integer, nullable=False, default=20)
+    ese_marks = db.Column(db.Integer, nullable=False, default=60)
+    int_marks = db.Column(db.Integer, nullable=False, default=0)
+    ext_marks = db.Column(db.Integer, nullable=False, default=0)
+    total_marks = db.Column(db.Integer, nullable=False, default=100)
+    assessment_config_json = db.Column(db.Text, nullable=True)  # Optional custom/configurable assessment components
+
+    # Integration link to operational Subject
+    linked_subject_id = db.Column(db.Integer, db.ForeignKey('subjects.id', ondelete='SET NULL'), nullable=True, index=True)
+    is_archived = db.Column(db.Boolean, default=False, nullable=False, index=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    linked_subject = db.relationship('Subject', foreign_keys=[linked_subject_id])
+
+    __table_args__ = (
+        db.Index('idx_cc_curr_code', 'curriculum_id', 'course_code'),
+    )
+
+    @property
+    def assessment_components(self):
+        if self.assessment_config_json:
+            try:
+                data = json.loads(self.assessment_config_json)
+                if isinstance(data, dict) and data:
+                    return data
+            except Exception:
+                pass
+        return {
+            'TAE': self.tae_marks or 0,
+            'CAE': self.cae_marks or 0,
+            'ESE': self.ese_marks or 0,
+            'INT': self.int_marks or 0,
+            'EXT': self.ext_marks or 0
+        }
+
+    @property
+    def has_attendance_records(self):
+        """Returns True if linked operational subjects have attendance records."""
+        if self.linked_subject_id:
+            if AttendanceRecord.query.filter_by(subject_id=self.linked_subject_id).first():
+                return True
+        # Also check matching subjects in the same department/year/code
+        curr = self.curriculum
+        if curr:
+            cls_q = Class.query.filter_by(department_id=curr.department_id)
+            if curr.year_level:
+                cls_q = cls_q.filter_by(year=curr.year_level)
+            cids = [c.id for c in cls_q.all()]
+            if cids:
+                subjs = Subject.query.filter(
+                    Subject.class_id.in_(cids),
+                    db.func.lower(Subject.code) == (self.course_code or '').lower()
+                ).all()
+                sids = [s.id for s in subjs]
+                if sids and AttendanceRecord.query.filter(AttendanceRecord.subject_id.in_(sids)).first():
+                    return True
+        return False
+
+
+class CurriculumVersionLog(db.Model):
+    __tablename__ = 'curriculum_version_logs'
+    id = db.Column(db.Integer, primary_key=True)
+    curriculum_id = db.Column(db.Integer, db.ForeignKey('curricula.id', ondelete='CASCADE'), nullable=False, index=True)
+    version_number = db.Column(db.Integer, nullable=False, default=1)
+    change_summary = db.Column(db.String(300), nullable=False)
+    snapshot_json = db.Column(db.Text, nullable=True)
+    changed_by_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    changed_by = db.relationship('User', foreign_keys=[changed_by_id])
+
+
