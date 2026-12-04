@@ -214,6 +214,7 @@ class Subject(db.Model):
     class_id = db.Column(db.Integer, db.ForeignKey('classes.id'), nullable=False)
     teacher_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     credits = db.Column(db.Integer, default=4)
+    subject_type = db.Column(db.String(30), default='Theory')  # 'Theory', 'Practical', 'Elective'
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     teacher = db.relationship('User', backref='subjects', foreign_keys=[teacher_id])

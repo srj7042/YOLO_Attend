@@ -760,14 +760,17 @@ def subjects():
         return redirect(url_for('hod.dashboard'))
 
     selected_class_id = request.args.get('class_id', type=int)
+    selected_subject_type = request.args.get('subject_type', '').strip()
     classes = Class.query.filter_by(department_id=dept.id, is_active=True).order_by(func.lower(Class.name).asc(), Class.year.asc(), func.lower(Class.section).asc()).all()
     class_ids = [c.id for c in classes]
 
     q = Subject.query.filter(Subject.class_id.in_(class_ids or [0]))
     if selected_class_id:
         q = q.filter(Subject.class_id == selected_class_id)
+    if selected_subject_type in ('Theory', 'Practical', 'Elective'):
+        q = q.filter(func.lower(Subject.subject_type) == selected_subject_type.lower())
 
-    subjects_list = q.order_by(Subject.name.asc()).all()
+    subjects_list = q.order_by(func.lower(Subject.name).asc()).all()
 
     # Eligible teachers for quick assignment
     eligible_teachers = User.query.filter(
@@ -777,7 +780,7 @@ def subjects():
             func.lower(User.department) == dept.name.lower(),
             func.lower(User.department) == dept.code.lower()
         )
-    ).order_by(User.name.asc()).all()
+    ).order_by(func.lower(User.name).asc()).all()
 
     return render_template(
         'hod/subjects.html',
@@ -785,6 +788,7 @@ def subjects():
         subjects=subjects_list,
         classes=classes,
         selected_class_id=selected_class_id,
+        selected_subject_type=selected_subject_type,
         eligible_teachers=eligible_teachers
     )
 
@@ -802,6 +806,9 @@ def create_subject():
     class_id = request.form.get('class_id', type=int)
     teacher_id = request.form.get('teacher_id', type=int)
     credits_val = request.form.get('credits', 4, type=int)
+    subject_type = request.form.get('subject_type', 'Theory').strip().title()
+    if subject_type not in ('Theory', 'Practical', 'Elective'):
+        subject_type = 'Theory'
 
     if not name or not class_id:
         flash("Subject name and target class/division are required.", "error")
@@ -818,6 +825,7 @@ def create_subject():
             code=code,
             class_id=cls.id,
             credits=credits_val,
+            subject_type=subject_type,
             teacher_id=teacher_id if teacher_id else None
         )
         db.session.add(new_subj)
@@ -840,10 +848,10 @@ def create_subject():
 
         log_audit_event(
             action='create_subject',
-            description=f"Created subject '{name}' ({code or 'N/A'}) for class '{cls.full_name}'."
+            description=f"Created {subject_type} subject '{name}' ({code or 'N/A'}) for class '{cls.full_name}'."
         )
         db.session.commit()
-        flash(f"Subject '{name}' created successfully for {cls.full_name}.", "success")
+        flash(f"{subject_type} subject '{name}' created successfully for {cls.full_name}.", "success")
     except Exception as e:
         db.session.rollback()
         flash(f"Failed to create subject: {str(e)}", "error")

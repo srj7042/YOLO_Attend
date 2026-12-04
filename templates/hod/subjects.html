@@ -92,6 +92,57 @@
   gap: 12px;
   background: var(--bg0);
 }
+.subject-type-group {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.subject-type-option {
+  position: relative;
+}
+.subject-type-option input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.subject-type-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--b0);
+  background: var(--bg0);
+  color: var(--t1);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.subject-type-btn:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+.subject-type-option input[type="radio"]:checked + .subject-type-btn {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+  box-shadow: 0 3px 10px rgba(15,32,76,0.2);
+}
+.type-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.type-badge-theory    { background: rgba(37,99,235,0.12); color: #2563EB; }
+.type-badge-practical { background: rgba(45,168,79,0.12); color: #1E873B; }
+.type-badge-elective  { background: rgba(156,39,176,0.12); color: #8E24AA; }
 </style>
 
 <!-- Header -->
@@ -115,11 +166,11 @@
 <!-- Filters Bar -->
 <div class="filters-bar fu fu2">
   <form method="GET" action="{{ url_for('hod.subjects') }}" style="display: flex; align-items: center; justify-content: space-between; width: 100%; flex-wrap: wrap; gap: 12px;">
-    <div class="filter-form-group">
+    <div class="filter-form-group" style="flex-wrap: wrap;">
       <span style="font-size: 12px; font-weight: 700; color: var(--t1); text-transform: uppercase;">
-        <i class="fas fa-filter" style="margin-right: 4px; color: var(--brand);"></i> Filter by Class:
+        <i class="fas fa-filter" style="margin-right: 4px; color: var(--brand);"></i> Filter:
       </span>
-      <select name="class_id" class="filter-select" onchange="this.form.submit()">
+      <select name="class_id" class="filter-select">
         <option value="">All Department Classes</option>
         {% for c in classes %}
         <option value="{{ c.id }}" {% if selected_class_id == c.id %}selected{% endif %}>
@@ -127,10 +178,17 @@
         </option>
         {% endfor %}
       </select>
+      <select name="subject_type" class="filter-select" style="min-width: 160px;">
+        <option value="">All Subject Types</option>
+        <option value="Elective" {% if selected_subject_type == 'Elective' %}selected{% endif %}>Elective</option>
+        <option value="Practical" {% if selected_subject_type == 'Practical' %}selected{% endif %}>Practical</option>
+        <option value="Theory" {% if selected_subject_type == 'Theory' %}selected{% endif %}>Theory</option>
+      </select>
+      <button type="submit" class="btn bp btn-sm"><i class="fas fa-filter"></i> Filter</button>
     </div>
 
     <div>
-      {% if selected_class_id %}
+      {% if selected_class_id or selected_subject_type %}
       <a href="{{ url_for('hod.subjects') }}" class="btn bs btn-sm">
         <i class="fas fa-rotate-left"></i> Clear Filter
       </a>
@@ -146,7 +204,8 @@
     <table>
       <thead>
         <tr>
-          <th>Subject Name & Code</th>
+          <th>Subject Name &amp; Course ID</th>
+          <th>Type</th>
           <th>Class / Division</th>
           <th>Academic Year</th>
           <th>Assigned Faculty</th>
@@ -156,6 +215,7 @@
       </thead>
       <tbody>
         {% for s in subjects %}
+        {% set stype = s.subject_type or 'Theory' %}
         <tr>
           <td>
             <div style="display: flex; align-items: center; gap: 12px;">
@@ -165,10 +225,16 @@
               <div>
                 <div style="font-weight: 700; color: var(--t0); font-size: 14px;">{{ s.name }}</div>
                 <div style="font-size: 11px; color: var(--t2); font-family: var(--font-mono);">
-                  Code: <strong>{{ s.code or 'N/A' }}</strong>
+                  Course ID: <strong>{{ s.code or 'N/A' }}</strong>
                 </div>
               </div>
             </div>
+          </td>
+          <td>
+            <span class="type-badge {% if stype == 'Practical' %}type-badge-practical{% elif stype == 'Elective' %}type-badge-elective{% else %}type-badge-theory{% endif %}">
+              <i class="fas {% if stype == 'Practical' %}fa-flask{% elif stype == 'Elective' %}fa-star{% else %}fa-chalkboard{% endif %}"></i>
+              {{ stype }}
+            </span>
           </td>
           <td>
             {% if s.class_ref %}
@@ -249,12 +315,29 @@
         </div>
         <div class="g2">
           <div class="fg">
-            <label class="fl">Course Code</label>
+            <label class="fl">Course ID / Code</label>
             <input type="text" name="code" class="fc" placeholder="e.g. CS501" style="text-transform: uppercase;">
           </div>
           <div class="fg">
             <label class="fl">Course Credits</label>
             <input type="number" name="credits" class="fc" value="4" min="1" max="10" required>
+          </div>
+        </div>
+        <div class="fg">
+          <label class="fl">Subject Type *</label>
+          <div class="subject-type-group">
+            <label class="subject-type-option">
+              <input type="radio" name="subject_type" value="Theory" checked required>
+              <span class="subject-type-btn"><i class="fas fa-chalkboard"></i> Theory</span>
+            </label>
+            <label class="subject-type-option">
+              <input type="radio" name="subject_type" value="Practical" required>
+              <span class="subject-type-btn"><i class="fas fa-flask"></i> Practical</span>
+            </label>
+            <label class="subject-type-option">
+              <input type="radio" name="subject_type" value="Elective" required>
+              <span class="subject-type-btn"><i class="fas fa-star"></i> Elective</span>
+            </label>
           </div>
         </div>
         <div class="fg">

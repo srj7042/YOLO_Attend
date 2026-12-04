@@ -55,6 +55,17 @@ def run_safe_migrations(app=None):
             else:
                 print("  [Migration] 'classes.is_active' already exists.")
 
+        # 2b. Check & Add 'subject_type' to 'subjects' table
+        if 'subjects' in existing_tables:
+            subj_cols = [c['name'] for c in inspector.get_columns('subjects')]
+            if 'subject_type' not in subj_cols:
+                with db.engine.connect() as conn:
+                    conn.execute(text("ALTER TABLE subjects ADD COLUMN subject_type VARCHAR(30) DEFAULT 'Theory'"))
+                    conn.commit()
+                print("  [Migration] Added 'subject_type' column to 'subjects' table.")
+            else:
+                print("  [Migration] 'subjects.subject_type' already exists.")
+
         # 3. Check & Add 'remark' & 'topic_covered' to 'attendance_records' table
         if 'attendance_records' in existing_tables:
             att_cols = [c['name'] for c in inspector.get_columns('attendance_records')]
