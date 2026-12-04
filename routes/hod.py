@@ -858,6 +858,44 @@ def create_subject():
 
     return redirect(url_for('hod.subjects'))
 
+@hod_bp.route('/subjects/delete/<int:subject_id>', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def delete_subject(subject_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.subjects'))
+
+    subj = Subject.query.get_or_404(subject_id)
+    if not is_subject_in_hod_scope(subj, current_user):
+        flash("Unauthorized: Subject does not belong to your department.", "error")
+        return redirect(url_for('hod.subjects'))
+
+    subj_name = subj.name
+    subj_code = subj.code or 'N/A'
+    cls_name = subj.class_ref.full_name if subj.class_ref else 'N/A'
+
+    try:
+        ApprovalRequest.query.filter_by(subject_id=subj.id).delete(synchronize_session=False)
+        TimetableEntry.query.filter_by(subject_id=subj.id).delete(synchronize_session=False)
+        StudentDetentionStatus.query.filter_by(subject_id=subj.id).delete(synchronize_session=False)
+        SubjectTeacherAssignment.query.filter_by(subject_id=subj.id).delete(synchronize_session=False)
+        AttendanceRecord.query.filter_by(subject_id=subj.id).delete(synchronize_session=False)
+
+        db.session.delete(subj)
+        log_audit_event(
+            action='delete_subject',
+            description=f"Deleted subject '{subj_name}' ({subj_code}) from class '{cls_name}'."
+        )
+        db.session.commit()
+        flash(f"Subject '{subj_name}' deleted successfully.", "success")
+    except Exception as e:
+        db.session.rollback()
+        flash(f"Failed to delete subject: {str(e)}", "error")
+
+    return redirect(url_for('hod.subjects', class_id=request.args.get('class_id', ''), subject_type=request.args.get('subject_type', '')))
+
 # ==========================================
 # 6. STUDENTS DIRECTORY & GLOBAL SEARCH
 # ==========================================

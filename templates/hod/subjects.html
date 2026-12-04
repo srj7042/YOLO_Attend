@@ -268,9 +268,17 @@
             <strong>{{ s.credits }}</strong> Credits
           </td>
           <td style="text-align: right;">
-            <button class="btn bs btn-sm" onclick="openQuickAssignModal('{{ s.id }}', '{{ s.name|e }}', '{{ s.class_ref.full_name if s.class_ref else '' }}', '{{ s.active_teachers[0].id if s.active_teachers else '' }}')">
-              <i class="fas fa-user-plus"></i> Assign Faculty
-            </button>
+            <div style="display: inline-flex; align-items: center; gap: 6px;">
+              <button type="button" class="btn bs btn-sm" onclick="openQuickAssignModal('{{ s.id }}', '{{ s.name|e }}', '{{ s.class_ref.full_name if s.class_ref else '' }}', '{{ s.active_teachers[0].id if s.active_teachers else '' }}')">
+                <i class="fas fa-user-plus"></i> Assign Faculty
+              </button>
+              <form method="POST" action="{{ url_for('hod.delete_subject', subject_id=s.id, class_id=selected_class_id or '', subject_type=selected_subject_type or '') }}" style="display: inline; margin: 0;" onsubmit="return confirm('Delete subject \'{{ s.name|e }}\'? This will also remove its schedule and attendance records.');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-sm" style="background: rgba(225,37,27,0.1); color: #C51F16; border: 1px solid rgba(225,37,27,0.25);" title="Delete Subject">
+                  <i class="fas fa-trash"></i> Delete
+                </button>
+              </form>
+            </div>
           </td>
         </tr>
         {% endfor %}
