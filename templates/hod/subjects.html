@@ -378,7 +378,12 @@
             <strong>{{ s.credits }}</strong> Credits
           </td>
           <td style="text-align: right;">
-            <div style="display: inline-flex; align-items: center; gap: 6px;">
+            <div style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end;">
+              {% if (s.subject_type or 'Theory') in ['Practical', 'Theory + Practical'] %}
+              <a href="{{ url_for('hod.practical_batches', subject_id=s.id) }}" class="btn bp btn-sm" title="Configure Practical Batches">
+                <i class="fas fa-layer-group"></i> Batches
+              </a>
+              {% endif %}
               <button type="button" class="btn bs btn-sm"
                 onclick="openEditSubjectModal(this)"
                 data-id="{{ s.id }}"

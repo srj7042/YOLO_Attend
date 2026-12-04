@@ -1,7 +1,7 @@
 from flask import Blueprint, render_template, redirect, url_for, request, flash, send_file, jsonify, abort, make_response
 from flask_login import login_required, current_user
 from functools import wraps
-from models import User, Class, Subject, Student, AttendanceRecord, Department, Curriculum, CurriculumCourse
+from models import User, Class, Subject, Student, AttendanceRecord, Department, Curriculum, CurriculumCourse, PracticalBatchStudent
 from sqlalchemy import or_, func
 from extensions import db
 from datetime import datetime, date
@@ -667,7 +667,14 @@ def curriculum():
         for cc in active_curriculum.active_courses:
             matched_subj = subj_by_code.get(cc.course_code.lower()) or subj_by_name.get(cc.course_name.lower())
             faculty_names = [t.name for t in matched_subj.active_teachers] if matched_subj else []
-            course_rows.append({'course': cc, 'faculty_names': faculty_names})
+            my_batch_label = None
+            if matched_subj:
+                pbs = PracticalBatchStudent.query.filter_by(
+                    subject_id=matched_subj.id, class_id=cls.id, student_id=student.id, is_active=True
+                ).first()
+                if pbs and pbs.batch and not pbs.batch.is_archived:
+                    my_batch_label = pbs.batch.batch_label
+            course_rows.append({'course': cc, 'faculty_names': faculty_names, 'my_batch_label': my_batch_label})
 
     return render_template(
         'student/curriculum.html',

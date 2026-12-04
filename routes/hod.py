@@ -8,12 +8,19 @@ from models import (
     Department, PendingStudent, AuditLog, ClassTeacherAssignment,
     SubjectTeacherAssignment, generate_registration_and_roll_number,
     StudentDetentionStatus, TimetableEntry,
-    AcademicYear, Program, Curriculum, CurriculumCourse, CurriculumVersionLog
+    AcademicYear, Program, Curriculum, CurriculumCourse, CurriculumVersionLog,
+    PracticalBatchConfig, PracticalBatch, PracticalBatchStudent,
+    PracticalBatchAllocationVersion, AllocationAuditLog
 )
 from utils.curriculum_service import (
     VALID_CATEGORIES, VALID_SUBJECT_TYPES, TEMPLATE_COLUMNS,
     validate_course_payload, record_curriculum_version, sync_curriculum_to_classes,
     generate_curriculum_template, parse_and_validate_import, export_curriculum_data
+)
+from utils.batch_service import (
+    is_subject_practical_eligible, get_eligible_students_for_division,
+    preview_batch_allocation, confirm_batch_allocation, detect_enrollment_drift,
+    reconcile_enrollment_changes, transfer_student_between_batches
 )
 from utils.auth_utils import role_required, log_audit_event
 from utils.hod_service import (
@@ -2294,5 +2301,369 @@ def import_curriculum_commit(curriculum_id):
     except Exception as e:
         db.session.rollback()
         return jsonify({'success': False, 'error': f"Transactional import failed: {str(e)}"}), 500
+
+
+# ==========================================
+# 11. DYNAMIC PRACTICAL BATCH MANAGEMENT (HOD & ADMIN)
+# ==========================================
+
+@hod_bp.route('/practical-batches/<int:subject_id>')
+@login_required
+@role_required('hod', 'admin')
+def practical_batches(subject_id):
+    subj = Subject.query.get_or_404(subject_id)
+    if not is_subject_in_hod_scope(subj, current_user):
+        abort(403)
+
+    cls = subj.class_ref
+    dept = cls.department if cls else get_hod_department(current_user)
+    is_eligible = is_subject_practical_eligible(subj)
+    config = PracticalBatchConfig.query.filter_by(subject_id=subj.id, class_id=cls.id).first() if cls else None
+
+    eligible_students = get_eligible_students_for_division(cls.id) if cls else []
+    active_batches = config.active_batches if config else []
+    drift = detect_enrollment_drift(config) if config else {'has_drift': False, 'newly_enrolled': [], 'departed': []}
+    version_logs = config.versions[:10] if config else []
+    audit_logs = config.audit_logs[:20] if config else []
+
+    eligible_teachers = []
+    if dept:
+        eligible_teachers = User.query.filter(
+            User.role == 'teacher',
+            User.is_active_account == True,
+            or_(
+                func.lower(User.department) == dept.name.lower(),
+                func.lower(User.department) == dept.code.lower()
+            )
+        ).order_by(func.lower(User.name).asc()).all()
+
+    batch_timetable = {}
+    if active_batches:
+        b_ids = [b.id for b in active_batches]
+        tt_entries = TimetableEntry.query.filter(
+            TimetableEntry.subject_id == subj.id,
+            TimetableEntry.batch_id.in_(b_ids),
+            TimetableEntry.is_active == True
+        ).order_by(TimetableEntry.day_of_week.asc(), TimetableEntry.period_number.asc()).all()
+        for e in tt_entries:
+            batch_timetable.setdefault(e.batch_id, []).append(e)
+
+    return render_template(
+        'hod/practical_batches.html',
+        dept=dept,
+        subject=subj,
+        cls=cls,
+        is_eligible=is_eligible,
+        config=config,
+        eligible_students=eligible_students,
+        active_batches=active_batches,
+        drift=drift,
+        version_logs=version_logs,
+        audit_logs=audit_logs,
+        eligible_teachers=eligible_teachers,
+        batch_timetable=batch_timetable
+    )
+
+
+@hod_bp.route('/practical-batches/<int:subject_id>/preview', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def preview_practical_batches(subject_id):
+    ok, err = verify_csrf()
+    if not ok:
+        return jsonify({'ok': False, 'error': err}), 400
+
+    subj = Subject.query.get_or_404(subject_id)
+    if not is_subject_in_hod_scope(subj, current_user):
+        return jsonify({'ok': False, 'error': 'Unauthorized'}), 403
+
+    payload = request.get_json(silent=True) or request.form
+    batch_count = payload.get('batch_count')
+    naming_prefix = payload.get('naming_prefix', 'B')
+    allow_empty = str(payload.get('allow_empty_batches', 'false')).lower() in ('1', 'true', 'yes', 'on')
+
+    res = preview_batch_allocation(
+        subject_id=subj.id,
+        class_id=subj.class_id,
+        batch_count=batch_count,
+        naming_prefix=naming_prefix,
+        allow_empty_batches=allow_empty
+    )
+    return jsonify(res), (200 if res.get('ok') else 400)
+
+
+@hod_bp.route('/practical-batches/<int:subject_id>/confirm', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def confirm_practical_batches(subject_id):
+    ok, err = verify_csrf()
+    if not ok:
+        if request.is_json:
+            return jsonify({'ok': False, 'error': err}), 400
+        flash(err, 'error')
+        return redirect(url_for('hod.practical_batches', subject_id=subject_id))
+
+    subj = Subject.query.get_or_404(subject_id)
+    if not is_subject_in_hod_scope(subj, current_user):
+        if request.is_json:
+            return jsonify({'ok': False, 'error': 'Unauthorized'}), 403
+        abort(403)
+
+    payload = request.get_json(silent=True) or request.form
+    batch_count = payload.get('batch_count')
+    naming_prefix = payload.get('naming_prefix', 'B')
+    allow_empty = str(payload.get('allow_empty_batches', 'false')).lower() in ('1', 'true', 'yes', 'on')
+    allow_ct_reassign = str(payload.get('allow_class_teacher_reassign', 'false')).lower() in ('1', 'true', 'yes', 'on')
+
+    success, msg, config = confirm_batch_allocation(
+        subject_id=subj.id,
+        class_id=subj.class_id,
+        batch_count=batch_count,
+        naming_prefix=naming_prefix,
+        allow_empty_batches=allow_empty,
+        allow_ct_reassign=allow_ct_reassign,
+        actor_id=current_user.id
+    )
+    if request.is_json:
+        return jsonify({'ok': success, 'message': msg, 'config_id': config.id if config else None}), (200 if success else 400)
+
+    flash(msg, 'success' if success else 'error')
+    return redirect(url_for('hod.practical_batches', subject_id=subj.id))
+
+
+@hod_bp.route('/practical-batches/<int:subject_id>/reconcile', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def reconcile_practical_batches(subject_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.practical_batches', subject_id=subject_id))
+
+    subj = Subject.query.get_or_404(subject_id)
+    if not is_subject_in_hod_scope(subj, current_user):
+        abort(403)
+
+    config = PracticalBatchConfig.query.filter_by(subject_id=subj.id, class_id=subj.class_id).first()
+    success, msg = reconcile_enrollment_changes(config, actor_id=current_user.id)
+    flash(msg, 'success' if success else 'error')
+    return redirect(url_for('hod.practical_batches', subject_id=subj.id))
+
+
+@hod_bp.route('/practical-batches/<int:subject_id>/transfer', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def transfer_practical_student(subject_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.practical_batches', subject_id=subject_id))
+
+    subj = Subject.query.get_or_404(subject_id)
+    if not is_subject_in_hod_scope(subj, current_user):
+        abort(403)
+
+    config = PracticalBatchConfig.query.filter_by(subject_id=subj.id, class_id=subj.class_id).first_or_404()
+    student_id = request.form.get('student_id', type=int)
+    target_batch_id = request.form.get('target_batch_id', type=int)
+    success, msg = transfer_student_between_batches(config, student_id, target_batch_id, actor_id=current_user.id)
+    flash(msg, 'success' if success else 'error')
+    return redirect(url_for('hod.practical_batches', subject_id=subj.id))
+
+
+@hod_bp.route('/practical-batches/batch/<int:batch_id>/rename', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def rename_practical_batch(batch_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.subjects'))
+
+    batch = PracticalBatch.query.get_or_404(batch_id)
+    subj = Subject.query.get_or_404(batch.subject_id)
+    if not is_subject_in_hod_scope(subj, current_user):
+        abort(403)
+
+    new_label = request.form.get('batch_label', '').strip()
+    if not new_label:
+        flash("Batch label cannot be empty.", "error")
+        return redirect(url_for('hod.practical_batches', subject_id=subj.id))
+
+    dup = PracticalBatch.query.filter(
+        PracticalBatch.subject_id == subj.id,
+        PracticalBatch.class_id == batch.class_id,
+        PracticalBatch.is_archived == False,
+        PracticalBatch.id != batch.id,
+        func.lower(PracticalBatch.batch_label) == new_label.lower()
+    ).first()
+    if dup:
+        flash(f"Batch label '{new_label}' already exists for this subject and class.", "error")
+        return redirect(url_for('hod.practical_batches', subject_id=subj.id))
+
+    old_label = batch.batch_label
+    batch.batch_label = new_label
+    db.session.add(AllocationAuditLog(
+        config_id=batch.config_id,
+        action='RENAME_BATCH',
+        details=f"Renamed batch '{old_label}' to '{new_label}'.",
+        actor_id=current_user.id
+    ))
+    db.session.commit()
+    flash(f"Batch renamed from '{old_label}' to '{new_label}'.", "success")
+    return redirect(url_for('hod.practical_batches', subject_id=subj.id))
+
+
+@hod_bp.route('/practical-batches/batch/<int:batch_id>/assign-faculty', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def assign_practical_batch_faculty(batch_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.subjects'))
+
+    batch = PracticalBatch.query.get_or_404(batch_id)
+    subj = Subject.query.get_or_404(batch.subject_id)
+    if not is_subject_in_hod_scope(subj, current_user):
+        abort(403)
+
+    teacher_id = request.form.get('faculty_id', type=int)
+    teacher = User.query.get(teacher_id) if teacher_id else None
+    if teacher_id and (not teacher or not is_faculty_in_hod_scope(teacher, current_user)):
+        flash("Unauthorized: Selected faculty does not belong to your department.", "error")
+        return redirect(url_for('hod.practical_batches', subject_id=subj.id))
+
+    batch.faculty_id = teacher.id if teacher else None
+    db.session.add(AllocationAuditLog(
+        config_id=batch.config_id,
+        action='ASSIGN_FACULTY',
+        details=f"Assigned {teacher.name if teacher else 'Unassigned'} as instructor for batch {batch.batch_label}.",
+        actor_id=current_user.id
+    ))
+    db.session.commit()
+    flash(f"Updated instructor for batch {batch.batch_label}.", "success")
+    return redirect(url_for('hod.practical_batches', subject_id=subj.id))
+
+
+@hod_bp.route('/practical-batches/batch/<int:batch_id>/archive', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def archive_practical_batch(batch_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.subjects'))
+
+    batch = PracticalBatch.query.get_or_404(batch_id)
+    subj = Subject.query.get_or_404(batch.subject_id)
+    if not is_subject_in_hod_scope(subj, current_user):
+        abort(403)
+
+    batch.is_archived = True
+    batch.allocation_status = 'Archived'
+    PracticalBatchStudent.query.filter_by(batch_id=batch.id, is_active=True).update({'is_active': False}, synchronize_session=False)
+    batch.student_count = 0
+    db.session.add(AllocationAuditLog(
+        config_id=batch.config_id,
+        action='ARCHIVE_BATCH',
+        details=f"Archived batch {batch.batch_label} (historical attendance preserved).",
+        actor_id=current_user.id
+    ))
+    db.session.commit()
+    flash(f"Batch {batch.batch_label} archived. Historical attendance preserved.", "success")
+    return redirect(url_for('hod.practical_batches', subject_id=subj.id))
+
+
+@hod_bp.route('/practical-batches/<int:subject_id>/permissions', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def update_practical_batch_permissions(subject_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.practical_batches', subject_id=subject_id))
+
+    subj = Subject.query.get_or_404(subject_id)
+    if not is_subject_in_hod_scope(subj, current_user):
+        abort(403)
+
+    config = PracticalBatchConfig.query.filter_by(subject_id=subj.id, class_id=subj.class_id).first_or_404()
+    allow_ct = request.form.get('allow_class_teacher_reassign') in ('1', 'true', 'on', 'yes')
+    config.allow_class_teacher_reassign = allow_ct
+    db.session.add(AllocationAuditLog(
+        config_id=config.id,
+        action='PERMISSION_UPDATE',
+        details=f"Class Teacher student reassignment permission set to {allow_ct}.",
+        actor_id=current_user.id
+    ))
+    db.session.commit()
+    flash(f"Class Teacher reassignment permission {'enabled' if allow_ct else 'disabled'}.", "success")
+    return redirect(url_for('hod.practical_batches', subject_id=subj.id))
+
+
+@hod_bp.route('/practical-batches/batch/<int:batch_id>/schedule', methods=['POST'])
+@login_required
+@role_required('hod', 'admin')
+def schedule_practical_batch_timetable(batch_id):
+    ok, err = verify_csrf()
+    if not ok:
+        flash(err, 'error')
+        return redirect(url_for('hod.subjects'))
+
+    batch = PracticalBatch.query.get_or_404(batch_id)
+    subj = Subject.query.get_or_404(batch.subject_id)
+    if not is_subject_in_hod_scope(subj, current_user):
+        abort(403)
+
+    day_of_week = request.form.get('day_of_week', 'Monday').strip()
+    period_number = request.form.get('period_number', 1, type=int)
+    start_time = request.form.get('start_time', '10:00').strip()
+    end_time = request.form.get('end_time', '12:00').strip()
+    room_number = request.form.get('room_number', '').strip()
+    teacher_id = request.form.get('teacher_id', type=int) or batch.faculty_id
+
+    if not teacher_id:
+        flash("Please assign a faculty instructor for this practical timetable slot.", "error")
+        return redirect(url_for('hod.practical_batches', subject_id=subj.id))
+
+    conflicts = TimetableEntry.check_conflicts(
+        teacher_id=teacher_id,
+        class_id=batch.class_id,
+        day_of_week=day_of_week,
+        period_number=period_number,
+        room_number=room_number,
+        batch_id=batch.id
+    )
+    if conflicts:
+        flash("Schedule conflict: " + " | ".join(conflicts), "error")
+        return redirect(url_for('hod.practical_batches', subject_id=subj.id))
+
+    cls = batch.class_ref
+    entry = TimetableEntry(
+        department_id=cls.department_id,
+        class_id=cls.id,
+        subject_id=subj.id,
+        teacher_id=teacher_id,
+        batch_id=batch.id,
+        day_of_week=day_of_week,
+        period_number=period_number,
+        start_time=start_time,
+        end_time=end_time,
+        room_number=room_number or 'Lab',
+        academic_year=batch.config.academic_year_label if batch.config else '2026-2027',
+        is_active=True
+    )
+    db.session.add(entry)
+    db.session.add(AllocationAuditLog(
+        config_id=batch.config_id,
+        action='SCHEDULE_BATCH',
+        details=f"Scheduled {batch.batch_label} on {day_of_week} Period {period_number} ({start_time}-{end_time}) in {room_number or 'Lab'}.",
+        actor_id=current_user.id
+    ))
+    db.session.commit()
+    flash(f"Scheduled practical timetable slot for {batch.batch_label}.", "success")
+    return redirect(url_for('hod.practical_batches', subject_id=subj.id))
+
 
 

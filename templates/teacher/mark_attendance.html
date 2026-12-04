@@ -385,6 +385,20 @@
             {% endfor %}
         </select>
     </div>
+    {% if practical_batches %}
+    <div class="filter-sep"></div>
+    <div class="filter-item">
+        <label class="filter-label">Practical Batch</label>
+        <select class="filter-select" id="batchFilter" onchange="updateFilters()">
+            <option value="">All Students (Theory / Full)</option>
+            {% for b in practical_batches %}
+            <option value="{{ b.id }}" {% if selected_batch and selected_batch.id == b.id %}selected{% endif %}>
+                {{ b.batch_label }} ({{ b.active_students|length }} students)
+            </option>
+            {% endfor %}
+        </select>
+    </div>
+    {% endif %}
 
     <div class="export-group">
         <button class="btn-export" onclick="exportData('csv')"><i class="fas fa-file-csv" style="color:#2DA84F;"></i> CSV</button>
@@ -900,7 +914,9 @@ async function loadSchedules(sid) {
 function updateFilters() {
     const sid = document.getElementById('subjectFilter').value;
     const date = document.getElementById('dateFilter').value;
-    window.location.href = `/teacher/mark-attendance?subject_id=${sid}&date=${date}`;
+    const batchEl = document.getElementById('batchFilter');
+    const bid = batchEl ? batchEl.value : '';
+    window.location.href = `/teacher/mark-attendance?subject_id=${sid}&date=${date}${bid ? '&batch_id=' + bid : ''}`;
 }
 
 function tryAgainDeep() {
@@ -912,6 +928,8 @@ function tryAgainDeep() {
     formData.append('subject_id', sid);
     formData.append('date', date);
     formData.append('time', document.getElementById('timeFilter').value || '');
+    const batchEl = document.getElementById('batchFilter');
+    if (batchEl && batchEl.value) formData.append('batch_id', batchEl.value);
     formData.append('retry', '1');
 
     startAsyncAttendance(formData);
@@ -965,6 +983,8 @@ document.getElementById('visionForm').onsubmit = function(e) {
     formData.append('subject_id', sid);
     formData.append('date', document.getElementById('dateFilter').value);
     formData.append('time', document.getElementById('timeFilter').value);
+    const batchEl = document.getElementById('batchFilter');
+    if (batchEl && batchEl.value) formData.append('batch_id', batchEl.value);
     for(let i = 0; i < fileInput.files.length; i++) {
         formData.append('photos', fileInput.files[i]);
     }

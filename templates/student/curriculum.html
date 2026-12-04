@@ -63,7 +63,12 @@
         {% set cc = row.course %}
         <tr>
           <td><code>{{ cc.course_code }}</code></td>
-          <td><strong>{{ cc.course_name }}</strong> <small style="color:var(--t2);">({{ cc.subject_type }})</small></td>
+          <td>
+            <strong>{{ cc.course_name }}</strong> <small style="color:var(--t2);">({{ cc.subject_type }})</small>
+            {% if row.my_batch_label %}
+            <div style="margin-top:3px;"><span class="badge bag">My Batch: {{ row.my_batch_label }}</span></div>
+            {% endif %}
+          </td>
           <td>{{ cc.course_category }}</td>
           <td>{{ row.faculty_names|join(', ') if row.faculty_names else 'TBA' }}</td>
           <td class="num-cell">{{ cc.l_hours }}</td>

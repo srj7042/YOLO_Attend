@@ -353,6 +353,9 @@ tr:last-child td{border-bottom:none}tr:hover td{background:rgba(91,45,142,.04);c
         <a href="{{ url_for('teacher.class_curriculum') }}" class="nav-item nav-sub {% if request.endpoint == 'teacher.class_curriculum' %}active{% endif %}">
           <i class="fas fa-sitemap"></i> <span>Class Curriculum</span>
         </a>
+        <a href="{{ url_for('teacher.class_batches') }}" class="nav-item nav-sub {% if request.endpoint == 'teacher.class_batches' %}active{% endif %}">
+          <i class="fas fa-layer-group"></i> <span>Practical Batches</span>
+        </a>
         {% endif %}
       </div>
     </div>

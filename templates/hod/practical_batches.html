@@ -1,0 +1,315 @@
+{% extends "base.html" %}
+{% block title %}Practical Batches — {{ subject.name }} — SmartAttend{% endblock %}
+{% block page_title %}Practical Batches{% endblock %}
+
+{% block content %}
+<style>
+.pb-card { background: var(--bg1); border: 1px solid var(--b0); border-radius: 16px; padding: 20px 22px; margin-bottom: 20px; }
+.pb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; margin-bottom: 22px; }
+.batch-box { background: var(--bg1); border: 1.5px solid var(--b0); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+.roster-list { max-height: 220px; overflow-y: auto; border: 1px solid var(--b0); border-radius: 10px; background: var(--bg0); }
+.roster-row { display: flex; justify-content: space-between; align-items: center; padding: 7px 10px; border-bottom: 1px solid var(--b0); font-size: 12px; gap: 8px; }
+.roster-row:last-child { border-bottom: none; }
+</style>
+
+<div class="fu fu1" style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:14px; margin-bottom:20px;">
+  <div>
+    <h1 style="font-family:var(--font-heading); font-size:26px; font-weight:800; color:var(--t0); margin-bottom:4px;">
+      <i class="fas fa-layer-group" style="color:var(--brand); margin-right:8px;"></i>Configure Practical Batches
+    </h1>
+    <p style="font-size:13.5px; color:var(--t2);">
+      <strong>{{ subject.name }}</strong> (<code>{{ subject.code or 'N/A' }}</code> &bull; {{ subject.subject_type }}) &bull;
+      Division: <strong>{{ cls.full_name if cls else 'N/A' }}</strong> &bull;
+      Eligible Students: <strong>{{ eligible_students|length }}</strong>
+    </p>
+  </div>
+  <div style="display:flex; gap:8px;">
+    <a href="{{ url_for('hod.subjects') }}" class="btn bs btn-sm"><i class="fas fa-arrow-left"></i> Subject Management</a>
+    <a href="{{ url_for('hod.curriculum') }}" class="btn bs btn-sm"><i class="fas fa-sitemap"></i> Curriculum</a>
+  </div>
+</div>
+
+{% if not is_eligible %}
+<div class="pb-card fu fu2" style="border-color: rgba(225,37,27,0.3); background: rgba(225,37,27,0.05);">
+  <strong style="color:#C51F16;"><i class="fas fa-ban"></i> Theory-Only Subject</strong>
+  <p style="font-size:13px; color:var(--t1); margin-top:6px;">
+    "{{ subject.name }}" is configured as a Theory-only subject. Only Practical or Theory + Practical subjects can have practical batches.
+  </p>
+</div>
+{% else %}
+
+<!-- Enrollment Drift Banner -->
+{% if config and drift.has_drift %}
+<div class="pb-card fu fu1" style="border-color:#E67E22; background:rgba(230,126,34,0.08); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+  <div>
+    <strong style="color:#C05600;"><i class="fas fa-triangle-exclamation"></i> Dynamic Enrollment Change Detected</strong>
+    <div style="font-size:12.5px; color:var(--t1); margin-top:4px;">
+      +{{ drift.newly_enrolled|length }} newly enrolled student(s) &bull; -{{ drift.departed|length }} departed student(s).
+      Existing allocations have not been reshuffled automatically.
+    </div>
+  </div>
+  <form method="POST" action="{{ url_for('hod.reconcile_practical_batches', subject_id=subject.id) }}" style="margin:0;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="btn bp btn-sm"><i class="fas fa-wand-magic-sparkles"></i> Reconcile Incrementally</button>
+  </form>
+</div>
+{% endif %}
+
+<!-- Batch Configuration & Preview Card -->
+<div class="pb-card fu fu2">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+    <h2 style="font-family:var(--font-heading); font-size:17px; font-weight:800; margin:0;">
+      {% if config %}Rebalance / Reconfigure Practical Batches (Current v{{ config.active_version }}){% else %}Configure Practical Batches{% endif %}
+    </h2>
+    {% if config %}
+    <form method="POST" action="{{ url_for('hod.update_practical_batch_permissions', subject_id=subject.id) }}" style="display:flex; align-items:center; gap:8px; margin:0;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label style="font-size:12px; font-weight:600; display:flex; align-items:center; gap:6px; cursor:pointer;">
+        <input type="checkbox" name="allow_class_teacher_reassign" value="1" {% if config.allow_class_teacher_reassign %}checked{% endif %} onchange="this.form.submit()">
+        Allow Class Teacher Student Reassignment
+      </label>
+    </form>
+    {% endif %}
+  </div>
+
+  <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end;">
+    <div class="fg" style="min-width:170px; margin:0;">
+      <label class="fl">Number of Batches *</label>
+      <input type="number" id="batchCountInput" class="fc" min="1" max="20" value="{{ config.batch_count if config else '' }}" placeholder="Enter batch count">
+    </div>
+    <div class="fg" style="min-width:150px; margin:0;">
+      <label class="fl">Naming Prefix</label>
+      <input type="text" id="namingPrefixInput" class="fc" value="{{ config.naming_prefix if config else 'B' }}" placeholder="e.g. B or Batch ">
+    </div>
+    <label style="font-size:12.5px; font-weight:600; display:flex; align-items:center; gap:6px; padding-bottom:10px; cursor:pointer;">
+      <input type="checkbox" id="allowEmptyInput" {% if config and config.allow_empty_batches %}checked{% endif %}>
+      Allow empty batches if count &gt; students
+    </label>
+    <button type="button" class="btn bp btn-sm" id="previewBatchBtn" onclick="previewBatchAllocation()">
+      <i class="fas fa-eye"></i> Preview Allocation
+    </button>
+  </div>
+
+  <!-- Preview Box (shown before confirmation) -->
+  <div id="batchPreviewPanel" style="display:none; margin-top:18px; padding:16px; border:1.5px solid var(--brand); border-radius:14px; background:rgba(15,32,76,0.03);">
+    <div id="previewHeaderStats" style="font-size:13px; margin-bottom:12px;"></div>
+    <div id="previewWarnings" style="display:none; padding:8px 12px; border-radius:8px; background:rgba(230,126,34,0.12); color:#C05600; font-size:12.5px; margin-bottom:12px;"></div>
+    <div id="previewBatchesGrid" class="pb-grid" style="margin-bottom:14px;"></div>
+    <div style="display:flex; gap:10px; justify-content:flex-end;">
+      <button type="button" class="btn bs btn-sm" onclick="cancelBatchPreview()">Cancel</button>
+      <button type="button" class="btn bp btn-sm" id="confirmBatchBtn" onclick="confirmBatchAllocation()">
+        <i class="fas fa-check"></i> Confirm Allocation
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Active Batches Grid -->
+{% if active_batches %}
+<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:10px;">
+  <h2 style="font-family:var(--font-heading); font-size:18px; font-weight:800; margin:0;">
+    Active Practical Batches ({{ active_batches|length }})
+  </h2>
+  <input type="text" id="batchStudentSearch" class="fc" placeholder="Search student in batches..." style="width:240px; padding:7px 12px; font-size:12.5px;" oninput="filterBatchRosters()">
+</div>
+
+<div class="pb-grid fu fu3">
+  {% for b in active_batches %}
+  <div class="batch-box">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <form method="POST" action="{{ url_for('hod.rename_practical_batch', batch_id=b.id) }}" style="display:flex; gap:6px; align-items:center; margin:0;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="text" name="batch_label" value="{{ b.batch_label }}" class="fc" style="width:90px; padding:4px 8px; font-weight:800; font-size:14px;">
+        <button type="submit" class="btn bs btn-sm" title="Rename Batch"><i class="fas fa-check"></i></button>
+      </form>
+      <div style="display:flex; align-items:center; gap:6px;">
+        <span class="badge bag">{{ b.active_students|length }} Students</span>
+        <form method="POST" action="{{ url_for('hod.archive_practical_batch', batch_id=b.id) }}" style="margin:0;" onsubmit="return confirm('Archive batch {{ b.batch_label }}?');">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn bs btn-sm" title="Archive Batch"><i class="fas fa-box-archive"></i></button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Faculty Assignment -->
+    <form method="POST" action="{{ url_for('hod.assign_practical_batch_faculty', batch_id=b.id) }}" style="display:flex; gap:6px; align-items:center; margin:0;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <select name="faculty_id" class="fc" style="padding:6px 10px; font-size:12px;">
+        <option value="">-- Assign Batch Faculty --</option>
+        {% for t in eligible_teachers %}
+        <option value="{{ t.id }}" {% if b.faculty_id == t.id %}selected{% endif %}>{{ t.name }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn bs btn-sm">Save</button>
+    </form>
+
+    <!-- Batch Timetable Schedule -->
+    <div style="font-size:11.5px; color:var(--t2); background:var(--bg0); padding:8px 10px; border-radius:8px; border:1px solid var(--b0);">
+      <strong><i class="fas fa-calendar-days"></i> Practical Slots:</strong>
+      {% set slots = batch_timetable.get(b.id, []) %}
+      {% if slots %}
+        {% for sl in slots %}
+        <div style="margin-top:3px;">{{ sl.day_of_week }} P{{ sl.period_number }} ({{ sl.start_time }}-{{ sl.end_time }}) &bull; {{ sl.room_number }} &bull; {{ sl.teacher.name if sl.teacher else '' }}</div>
+        {% endfor %}
+      {% else %}
+        <span>None scheduled</span>
+      {% endif %}
+      <details style="margin-top:6px;">
+        <summary style="cursor:pointer; color:var(--brand); font-weight:700;">+ Schedule Practical Slot</summary>
+        <form method="POST" action="{{ url_for('hod.schedule_practical_batch_timetable', batch_id=b.id) }}" style="margin-top:8px; display:grid; gap:6px;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <select name="day_of_week" class="fc" style="padding:5px; font-size:11.5px;">
+            {% for d in ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'] %}
+            <option value="{{ d }}">{{ d }}</option>
+            {% endfor %}
+          </select>
+          <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:4px;">
+            <input type="number" name="period_number" value="1" min="1" max="8" class="fc" style="padding:5px; font-size:11.5px;" placeholder="Period">
+            <input type="text" name="start_time" value="10:00" class="fc" style="padding:5px; font-size:11.5px;">
+            <input type="text" name="end_time" value="12:00" class="fc" style="padding:5px; font-size:11.5px;">
+          </div>
+          <input type="text" name="room_number" placeholder="Lab / Room (e.g. Lab 2)" class="fc" style="padding:5px; font-size:11.5px;">
+          <select name="teacher_id" class="fc" style="padding:5px; font-size:11.5px;">
+            <option value="">Use Batch Faculty</option>
+            {% for t in eligible_teachers %}
+            <option value="{{ t.id }}" {% if b.faculty_id == t.id %}selected{% endif %}>{{ t.name }}</option>
+            {% endfor %}
+          </select>
+          <button type="submit" class="btn bp btn-sm">Add Slot</button>
+        </form>
+      </details>
+    </div>
+
+    <!-- Roster List with Transfer -->
+    <div class="roster-list">
+      {% for stu in b.active_students %}
+      <div class="roster-row" data-stu-search="{{ (stu.name ~ ' ' ~ (stu.roll_number or '') ~ ' ' ~ (stu.student_id or ''))|lower }}">
+        <div>
+          <strong>{{ stu.roll_number or '-' }}</strong> &bull; {{ stu.name }}
+        </div>
+        {% if active_batches|length > 1 %}
+        <form method="POST" action="{{ url_for('hod.transfer_practical_student', subject_id=subject.id) }}" style="display:flex; gap:4px; margin:0;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="student_id" value="{{ stu.id }}">
+          <select name="target_batch_id" class="fc" style="padding:2px 6px; font-size:11px; width:75px;" onchange="this.form.submit()">
+            <option value="">Move...</option>
+            {% for ob in active_batches if ob.id != b.id %}
+            <option value="{{ ob.id }}">{{ ob.batch_label }}</option>
+            {% endfor %}
+          </select>
+        </form>
+        {% endif %}
+      </div>
+      {% else %}
+      <div style="padding:16px; text-align:center; font-size:12px; color:var(--t2);">Empty batch</div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<!-- Audit & Version History -->
+{% if config %}
+<div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap:16px;" class="fu fu3">
+  <div class="pb-card">
+    <h3 style="font-size:15px; font-weight:800; margin-bottom:10px;"><i class="fas fa-code-branch"></i> Allocation Versions</h3>
+    {% for v in version_logs %}
+    <div style="padding:6px 0; border-bottom:1px solid var(--b0); font-size:12px;">
+      <strong>v{{ v.version_number }}</strong> &bull; {{ v.summary }}
+    </div>
+    {% endfor %}
+  </div>
+  <div class="pb-card">
+    <h3 style="font-size:15px; font-weight:800; margin-bottom:10px;"><i class="fas fa-clipboard-list"></i> Audit Logs</h3>
+    {% for a in audit_logs %}
+    <div style="padding:6px 0; border-bottom:1px solid var(--b0); font-size:12px;">
+      <span class="badge bagr">{{ a.action }}</span> {{ a.details }}
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+{% endif %}
+
+<script>
+async function previewBatchAllocation() {
+  const count = document.getElementById('batchCountInput').value;
+  const prefix = document.getElementById('namingPrefixInput').value || 'B';
+  const allowEmpty = document.getElementById('allowEmptyInput').checked;
+  if (!count || parseInt(count, 10) < 1) {
+    alert('Please enter a valid positive number of batches.');
+    return;
+  }
+
+  const res = await fetch("{{ url_for('hod.preview_practical_batches', subject_id=subject.id) }}", {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token() }}' },
+    body: JSON.stringify({ batch_count: count, naming_prefix: prefix, allow_empty_batches: allowEmpty })
+  });
+  const data = await res.json();
+  if (!data.ok) {
+    alert(data.error || 'Preview failed.');
+    return;
+  }
+
+  document.getElementById('batchPreviewPanel').style.display = 'block';
+  document.getElementById('previewHeaderStats').innerHTML =
+    `<strong>Total Eligible Students:</strong> ${data.total_eligible_students} &bull; ` +
+    `<strong>Batches:</strong> ${data.batch_count} &bull; ` +
+    `<strong>Expected Sizes:</strong> [${data.expected_sizes.join(', ')}] &bull; ` +
+    `<strong>Unassigned:</strong> ${data.unassigned_students.length} &bull; ` +
+    `<strong>Duplicate Check:</strong> ${data.duplicate_validation_ok ? 'Passed' : 'Failed'}`;
+
+  const warnEl = document.getElementById('previewWarnings');
+  if (data.warnings && data.warnings.length > 0) {
+    warnEl.style.display = 'block';
+    warnEl.innerText = data.warnings.join(' ');
+  } else {
+    warnEl.style.display = 'none';
+  }
+
+  document.getElementById('previewBatchesGrid').innerHTML = data.batches.map(b => `
+    <div class="batch-box" style="padding:12px;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>${b.batch_label}</strong>
+        <span class="badge bag">${b.expected_size} students</span>
+      </div>
+      <div class="roster-list" style="max-height:140px;">
+        ${b.students.map(s => `<div class="roster-row"><span><strong>${s.roll_number}</strong> &bull; ${s.name}</span></div>`).join('') || '<div style="padding:10px;text-align:center;font-size:11px;">Empty</div>'}
+      </div>
+    </div>
+  `).join('');
+}
+
+function cancelBatchPreview() {
+  document.getElementById('batchPreviewPanel').style.display = 'none';
+}
+
+async function confirmBatchAllocation() {
+  const count = document.getElementById('batchCountInput').value;
+  const prefix = document.getElementById('namingPrefixInput').value || 'B';
+  const allowEmpty = document.getElementById('allowEmptyInput').checked;
+  const res = await fetch("{{ url_for('hod.confirm_practical_batches', subject_id=subject.id) }}", {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token() }}' },
+    body: JSON.stringify({ batch_count: count, naming_prefix: prefix, allow_empty_batches: allowEmpty })
+  });
+  const data = await res.json();
+  if (data.ok) {
+    window.location.reload();
+  } else {
+    alert(data.error || 'Allocation failed.');
+  }
+}
+
+function filterBatchRosters() {
+  const q = (document.getElementById('batchStudentSearch').value || '').toLowerCase().trim();
+  document.querySelectorAll('.roster-row').forEach(r => {
+    const t = r.getAttribute('data-stu-search') || '';
+    r.style.display = (!q || t.includes(q)) ? 'flex' : 'none';
+  });
+}
+</script>
+{% endblock %}

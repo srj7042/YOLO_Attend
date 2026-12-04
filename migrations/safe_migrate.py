@@ -85,6 +85,27 @@ def run_safe_migrations(app=None):
             else:
                 print("  [Migration] 'attendance_records.topic_covered' already exists.")
 
+            if 'batch_id' not in att_cols:
+                with db.engine.connect() as conn:
+                    conn.execute(text("ALTER TABLE attendance_records ADD COLUMN batch_id INTEGER"))
+                    conn.commit()
+                print("  [Migration] Added 'batch_id' column to 'attendance_records' table.")
+
+            if 'allocation_version' not in att_cols:
+                with db.engine.connect() as conn:
+                    conn.execute(text("ALTER TABLE attendance_records ADD COLUMN allocation_version INTEGER"))
+                    conn.commit()
+                print("  [Migration] Added 'allocation_version' column to 'attendance_records' table.")
+
+        # 3b. Check & Add 'batch_id' to 'timetable_entries' table
+        if 'timetable_entries' in existing_tables:
+            tt_cols = [c['name'] for c in inspector.get_columns('timetable_entries')]
+            if 'batch_id' not in tt_cols:
+                with db.engine.connect() as conn:
+                    conn.execute(text("ALTER TABLE timetable_entries ADD COLUMN batch_id INTEGER"))
+                    conn.commit()
+                print("  [Migration] Added 'batch_id' column to 'timetable_entries' table.")
+
         # 4. Check & Add 'department_id' to 'students' table
         if 'students' in existing_tables:
             st_cols = [c['name'] for c in inspector.get_columns('students')]
@@ -263,6 +284,20 @@ def run_safe_migrations(app=None):
                 except Exception as ex:
                     print(f"  [Migration Index Notice] curriculum_courses index: {ex}")
 
+            if 'practical_batches' in new_tables:
+                try:
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS idx_pb_subj_class_arch ON practical_batches (subject_id, class_id, is_archived)"))
+                    conn.commit()
+                except Exception as ex:
+                    print(f"  [Migration Index Notice] practical_batches index: {ex}")
+
+            if 'practical_batch_students' in new_tables:
+                try:
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS idx_pbs_subj_cls_stu_active ON practical_batch_students (subject_id, class_id, student_id, is_active)"))
+                    conn.commit()
+                except Exception as ex:
+                    print(f"  [Migration Index Notice] practical_batch_students index: {ex}")
+
         # Seed default academic years & department programs if empty (idempotent)
         from models import AcademicYear, Program, Department
         if AcademicYear.query.count() == 0:
@@ -287,6 +322,27 @@ def run_safe_migrations(app=None):
 
         print("  [Migration] Verified photo verification, notification, timetable & detention indexes.")
         print("✅ Safe migrations completed successfully.")
+
+def rollback_practical_batch_migrations(app=None):
+    """
+    Rollback helper for Dynamic Practical Batch Management tables.
+    CAUTION: Drops allocation_audit_logs, practical_batch_allocation_versions,
+    practical_batch_students, practical_batches, practical_batch_configurations.
+    """
+    from extensions import db
+    if app is None:
+        from app import create_app
+        app = create_app()
+
+    with app.app_context():
+        with db.engine.connect() as conn:
+            conn.execute(text("DROP TABLE IF EXISTS allocation_audit_logs"))
+            conn.execute(text("DROP TABLE IF EXISTS practical_batch_allocation_versions"))
+            conn.execute(text("DROP TABLE IF EXISTS practical_batch_students"))
+            conn.execute(text("DROP TABLE IF EXISTS practical_batches"))
+            conn.execute(text("DROP TABLE IF EXISTS practical_batch_configurations"))
+            conn.commit()
+        print("⚠️ Rollback completed: dropped Practical Batch Management tables.")
 
 def rollback_curriculum_migrations(app=None):
     """

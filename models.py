@@ -530,6 +530,8 @@ class AttendanceRecord(db.Model):
     is_finalized = db.Column(db.Boolean, default=False)
     remark = db.Column(db.String(255), nullable=True)  # Approval reason e.g. 'In hackathon and all', 'OD', etc.
     topic_covered = db.Column(db.String(255), nullable=True)  # CyberVidya lecture topic recorded
+    batch_id = db.Column(db.Integer, db.ForeignKey('practical_batches.id', ondelete='SET NULL'), nullable=True, index=True)
+    allocation_version = db.Column(db.Integer, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     discrepancy_reports = db.relationship('DiscrepancyReport', backref='attendance', lazy=True, cascade="all, delete-orphan")
 
@@ -673,6 +675,7 @@ class TimetableEntry(db.Model):
     start_time = db.Column(db.String(10), nullable=False)  # '09:00', '10:00', etc.
     end_time = db.Column(db.String(10), nullable=False)    # '10:00', '11:00', etc.
     room_number = db.Column(db.String(50), nullable=True)  # e.g. 'Room 304', 'Lab 2'
+    batch_id = db.Column(db.Integer, db.ForeignKey('practical_batches.id', ondelete='SET NULL'), nullable=True, index=True)
     academic_year = db.Column(db.String(20), default='2026-2027', nullable=True)
     is_active = db.Column(db.Boolean, default=True, nullable=False, index=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
@@ -719,12 +722,12 @@ class TimetableEntry(db.Model):
         }
 
     @classmethod
-    def check_conflicts(cls, teacher_id, class_id, day_of_week, period_number, room_number=None, exclude_id=None):
+    def check_conflicts(cls, teacher_id, class_id, day_of_week, period_number, room_number=None, exclude_id=None, batch_id=None):
         """
         Detects schedule clashes before saving:
-        1. Faculty clash: Teacher already assigned to another class at this day and period.
-        2. Class clash: Class already has a lecture at this day and period.
-        3. Room clash: Room already occupied by another class at this day and period.
+        1. Faculty clash: Teacher already assigned to another slot at this day and period.
+        2. Class/Batch clash: Class (for theory) or specific batch (for practical) already scheduled at this day and period.
+        3. Room clash: Room already occupied at this day and period.
         Returns list of human-readable conflict error strings.
         """
         conflicts = []
@@ -739,8 +742,13 @@ class TimetableEntry(db.Model):
                 c_name = e.class_ref.full_name if e.class_ref else f"Class #{e.class_id}"
                 conflicts.append(f"Faculty Conflict: {t_name} is already scheduled for {c_name} on {day_of_week} Period {period_number}.")
             if class_id and e.class_id == class_id:
-                sub_name = e.subject.name if e.subject else f"Subject #{e.subject_id}"
-                conflicts.append(f"Class Conflict: Class already has '{sub_name}' scheduled on {day_of_week} Period {period_number}.")
+                if batch_id and e.batch_id and e.batch_id != batch_id:
+                    # Different practical batches of the same class can run concurrently in different labs/teachers
+                    pass
+                else:
+                    sub_name = e.subject.name if e.subject else f"Subject #{e.subject_id}"
+                    prefix = "Batch Conflict" if batch_id else "Class Conflict"
+                    conflicts.append(f"{prefix}: Already has '{sub_name}' scheduled on {day_of_week} Period {period_number}.")
             if room_number and e.room_number and e.room_number.strip().lower() == room_number.strip().lower():
                 c_name = e.class_ref.full_name if e.class_ref else f"Class #{e.class_id}"
                 conflicts.append(f"Room Conflict: Room '{room_number}' is already occupied by {c_name} on {day_of_week} Period {period_number}.")
@@ -964,5 +972,133 @@ class CurriculumVersionLog(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     changed_by = db.relationship('User', foreign_keys=[changed_by_id])
+
+
+# =====================================================================
+# DYNAMIC PRACTICAL BATCH MANAGEMENT MODELS
+# =====================================================================
+
+class PracticalBatchConfig(db.Model):
+    __tablename__ = 'practical_batch_configurations'
+    id = db.Column(db.Integer, primary_key=True)
+    institution = db.Column(db.String(200), default='GH Raisoni College of Engineering & Management', nullable=False)
+    department_id = db.Column(db.Integer, db.ForeignKey('departments.id', ondelete='CASCADE'), nullable=False, index=True)
+    program_id = db.Column(db.Integer, db.ForeignKey('programs.id', ondelete='SET NULL'), nullable=True)
+    academic_year_label = db.Column(db.String(30), nullable=False, default='2026-2027')
+    semester = db.Column(db.Integer, nullable=False, default=1)
+    class_id = db.Column(db.Integer, db.ForeignKey('classes.id', ondelete='CASCADE'), nullable=False, index=True)
+    subject_id = db.Column(db.Integer, db.ForeignKey('subjects.id', ondelete='CASCADE'), nullable=False, index=True)
+    curriculum_course_id = db.Column(db.Integer, db.ForeignKey('curriculum_courses.id', ondelete='SET NULL'), nullable=True, index=True)
+
+    batch_count = db.Column(db.Integer, nullable=False)  # Must be explicitly configured by authorized user
+    naming_prefix = db.Column(db.String(20), nullable=False, default='B')  # e.g. 'B' -> B1, B2...
+    allow_empty_batches = db.Column(db.Boolean, default=False, nullable=False)
+    allow_class_teacher_reassign = db.Column(db.Boolean, default=False, nullable=False)
+    active_version = db.Column(db.Integer, default=1, nullable=False)
+    is_archived = db.Column(db.Boolean, default=False, nullable=False, index=True)
+
+    created_by_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    department = db.relationship('Department')
+    program = db.relationship('Program')
+    class_ref = db.relationship('Class', backref=db.backref('practical_batch_configs', lazy=True, cascade='all, delete-orphan'))
+    subject = db.relationship('Subject', backref=db.backref('practical_batch_configs', lazy=True, cascade='all, delete-orphan'))
+    curriculum_course = db.relationship('CurriculumCourse')
+    created_by = db.relationship('User', foreign_keys=[created_by_id])
+
+    batches = db.relationship('PracticalBatch', backref='config', lazy=True, cascade='all, delete-orphan', order_by='PracticalBatch.batch_index.asc()')
+    versions = db.relationship('PracticalBatchAllocationVersion', backref='config', lazy=True, cascade='all, delete-orphan', order_by='PracticalBatchAllocationVersion.version_number.desc()')
+    audit_logs = db.relationship('AllocationAuditLog', backref='config', lazy=True, cascade='all, delete-orphan', order_by='AllocationAuditLog.created_at.desc()')
+
+    __table_args__ = (
+        db.UniqueConstraint('subject_id', 'class_id', name='uq_pbc_subject_class'),
+    )
+
+    @property
+    def active_batches(self):
+        return [b for b in self.batches if not b.is_archived]
+
+
+class PracticalBatch(db.Model):
+    __tablename__ = 'practical_batches'
+    id = db.Column(db.Integer, primary_key=True)
+    config_id = db.Column(db.Integer, db.ForeignKey('practical_batch_configurations.id', ondelete='CASCADE'), nullable=False, index=True)
+    subject_id = db.Column(db.Integer, db.ForeignKey('subjects.id', ondelete='CASCADE'), nullable=False, index=True)
+    class_id = db.Column(db.Integer, db.ForeignKey('classes.id', ondelete='CASCADE'), nullable=False, index=True)
+    batch_label = db.Column(db.String(30), nullable=False)  # e.g. 'B1', 'B2'
+    batch_index = db.Column(db.Integer, nullable=False, default=1)
+    faculty_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
+    student_count = db.Column(db.Integer, default=0, nullable=False)
+    allocation_status = db.Column(db.String(30), default='Allocated', nullable=False)  # 'Allocated', 'Pending', 'Archived'
+    is_archived = db.Column(db.Boolean, default=False, nullable=False, index=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    subject = db.relationship('Subject')
+    class_ref = db.relationship('Class')
+    faculty = db.relationship('User', foreign_keys=[faculty_id])
+    student_assignments = db.relationship('PracticalBatchStudent', backref='batch', lazy=True, cascade='all, delete-orphan')
+    timetable_entries = db.relationship('TimetableEntry', backref='batch_ref', lazy=True)
+
+    __table_args__ = (
+        db.Index('idx_pb_subj_class_arch', 'subject_id', 'class_id', 'is_archived'),
+    )
+
+    @property
+    def active_students(self):
+        links = [a for a in self.student_assignments if a.is_active and a.student]
+        links.sort(key=lambda a: (a.student.roll_number or '', (a.student.name or '').lower()))
+        return [a.student for a in links]
+
+
+class PracticalBatchStudent(db.Model):
+    __tablename__ = 'practical_batch_students'
+    id = db.Column(db.Integer, primary_key=True)
+    batch_id = db.Column(db.Integer, db.ForeignKey('practical_batches.id', ondelete='CASCADE'), nullable=False, index=True)
+    config_id = db.Column(db.Integer, db.ForeignKey('practical_batch_configurations.id', ondelete='CASCADE'), nullable=False, index=True)
+    subject_id = db.Column(db.Integer, db.ForeignKey('subjects.id', ondelete='CASCADE'), nullable=False, index=True)
+    class_id = db.Column(db.Integer, db.ForeignKey('classes.id', ondelete='CASCADE'), nullable=False, index=True)
+    student_id = db.Column(db.Integer, db.ForeignKey('students.id', ondelete='CASCADE'), nullable=False, index=True)
+    allocation_version = db.Column(db.Integer, nullable=False, default=1)
+    is_active = db.Column(db.Boolean, default=True, nullable=False, index=True)
+    assigned_by_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    assigned_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    student = db.relationship('Student', backref=db.backref('practical_batch_links', lazy=True, cascade='all, delete-orphan'))
+    assigned_by = db.relationship('User', foreign_keys=[assigned_by_id])
+
+    __table_args__ = (
+        db.Index('idx_pbs_subj_cls_stu_active', 'subject_id', 'class_id', 'student_id', 'is_active'),
+    )
+
+
+class PracticalBatchAllocationVersion(db.Model):
+    __tablename__ = 'practical_batch_allocation_versions'
+    id = db.Column(db.Integer, primary_key=True)
+    config_id = db.Column(db.Integer, db.ForeignKey('practical_batch_configurations.id', ondelete='CASCADE'), nullable=False, index=True)
+    version_number = db.Column(db.Integer, nullable=False, default=1)
+    total_students = db.Column(db.Integer, nullable=False, default=0)
+    batch_count = db.Column(db.Integer, nullable=False, default=1)
+    summary = db.Column(db.String(300), nullable=False)
+    snapshot_json = db.Column(db.Text, nullable=True)
+    created_by_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    created_by = db.relationship('User', foreign_keys=[created_by_id])
+
+
+class AllocationAuditLog(db.Model):
+    __tablename__ = 'allocation_audit_logs'
+    id = db.Column(db.Integer, primary_key=True)
+    config_id = db.Column(db.Integer, db.ForeignKey('practical_batch_configurations.id', ondelete='CASCADE'), nullable=False, index=True)
+    action = db.Column(db.String(50), nullable=False)
+    details = db.Column(db.Text, nullable=False)
+    actor_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    actor = db.relationship('User', foreign_keys=[actor_id])
+
 
 

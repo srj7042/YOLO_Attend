@@ -340,6 +340,11 @@
             <td class="num-cell">{{ cc.ext_marks }}</td>
             <td class="num-cell" style="font-weight: 800; color: var(--brand);">{{ cc.total_marks }}</td>
             <td style="text-align: right; white-space: nowrap;">
+              {% if cc.linked_subject_id and (cc.subject_type in ['Practical', 'Theory + Practical'] or (cc.p_hours or 0) > 0) %}
+              <a href="{{ url_for('hod.practical_batches', subject_id=cc.linked_subject_id) }}" class="btn bp btn-sm" title="Configure Practical Batches">
+                <i class="fas fa-layer-group"></i> Batches
+              </a>
+              {% endif %}
               <button type="button" class="btn bs btn-sm"
                 onclick="openEditCourseModal(this)"
                 data-id="{{ cc.id }}"

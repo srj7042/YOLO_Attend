@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block title %}Practical Batches — SmartAttend{% endblock %}
+{% block page_title %}Practical Batches{% endblock %}
+
+{% block content %}
+<style>
+.cb-card { background: var(--bg1); border: 1px solid var(--b0); border-radius: 16px; padding: 18px 20px; margin-bottom: 20px; }
+.cb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; margin-top: 14px; }
+.cb-batch { border: 1.5px solid var(--b0); border-radius: 12px; padding: 14px; background: var(--bg0); }
+.cb-roster { max-height: 200px; overflow-y: auto; margin-top: 8px; border: 1px solid var(--b0); border-radius: 8px; background: var(--bg1); }
+.cb-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--b0); font-size: 12px; gap: 6px; }
+.cb-row:last-child { border-bottom: none; }
+</style>
+
+<div class="fu fu1" style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:14px; margin-bottom:20px;">
+  <div>
+    <h1 style="font-family:var(--font-heading); font-size:26px; font-weight:800; color:var(--t0); margin-bottom:4px;">
+      <i class="fas fa-layer-group" style="color:var(--brand); margin-right:8px;"></i>Practical Batches
+    </h1>
+    {% if current_class %}
+    <p style="font-size:13.5px; color:var(--t2);">
+      Assigned Division: <strong>{{ current_class.full_name }}</strong> (Year {{ current_class.year }})
+    </p>
+    {% endif %}
+  </div>
+  {% if current_class %}
+  <form method="GET" action="{{ url_for('teacher.class_batches', class_id=current_class.id) }}" style="display:flex; gap:8px; flex-wrap:wrap;">
+    {% if assigned_classes|length > 1 %}
+    <select class="fc" style="width:auto;" onchange="location.href='{{ url_for('teacher.class_batches') }}/' + this.value;">
+      {% for c in assigned_classes %}
+      <option value="{{ c.id }}" {% if c.id == current_class.id %}selected{% endif %}>{{ c.full_name }}</option>
+      {% endfor %}
+    </select>
+    {% endif %}
+    <input type="text" name="q" value="{{ search_query or '' }}" placeholder="Search student name, roll, reg..." class="fc" style="width:220px;">
+    <button type="submit" class="btn bp btn-sm"><i class="fas fa-search"></i> Search</button>
+  </form>
+  {% endif %}
+</div>
+
+{% if not current_class %}
+<div class="cb-card fu fu2" style="text-align:center; padding:50px 20px; color:var(--t2);">
+  You are not currently assigned as a Class Teacher for any active class.
+</div>
+{% elif practical_items %}
+  {% for item in practical_items %}
+  <div class="cb-card fu fu2">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+      <div>
+        <strong style="font-size:16px;">{{ item.subject.name }}</strong>
+        <code style="margin-left:6px;">{{ item.subject.code or 'N/A' }}</code>
+        <span class="badge bagr" style="margin-left:6px;">{{ item.subject.subject_type }}</span>
+      </div>
+      <div>
+        {% if item.config %}
+          <span class="badge bag">{{ item.batches|length }} Batches Configured</span>
+          {% if item.config.allow_class_teacher_reassign %}
+          <span class="badge bay">Reassignment Permitted</span>
+          {% else %}
+          <span class="badge bagr">Read-Only</span>
+          {% endif %}
+        {% else %}
+          <span class="badge bar">Batches Not Configured by HOD</span>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if item.batches %}
+    <div class="cb-grid">
+      {% for bd in item.batches %}
+      {% set b = bd.batch %}
+      <div class="cb-batch">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <strong style="font-size:15px; color:var(--brand);">{{ b.batch_label }}</strong>
+          <span class="badge bag">{{ bd.total_in_batch }} Students</span>
+        </div>
+        <div style="font-size:11.5px; color:var(--t2); margin-top:4px;">
+          Faculty: <strong>{{ b.faculty.name if b.faculty else 'TBA' }}</strong>
+          {% if bd.slots %}
+            {% for sl in bd.slots %}
+            <div><i class="fas fa-clock"></i> {{ sl.day_of_week }} P{{ sl.period_number }} ({{ sl.start_time }}-{{ sl.end_time }}) &bull; {{ sl.room_number }}</div>
+            {% endfor %}
+          {% endif %}
+        </div>
+        <div class="cb-roster">
+          {% for st in bd.students %}
+          <div class="cb-row">
+            <span><strong>{{ st.roll_number or '-' }}</strong> &bull; {{ st.name }}</span>
+            {% if item.config and (item.config.allow_class_teacher_reassign or current_user.role == 'admin') and item.batches|length > 1 %}
+            <form method="POST" action="{{ url_for('teacher.class_teacher_transfer_batch') }}" style="margin:0;">
+              <input type="hidden" name="config_id" value="{{ item.config.id }}">
+              <input type="hidden" name="student_id" value="{{ st.id }}">
+              <select name="target_batch_id" class="fc" style="padding:2px 6px; font-size:11px; width:72px;" onchange="this.form.submit()">
+                <option value="">Move</option>
+                {% for obd in item.batches if obd.batch.id != b.id %}
+                <option value="{{ obd.batch.id }}">{{ obd.batch.batch_label }}</option>
+                {% endfor %}
+              </select>
+            </form>
+            {% endif %}
+          </div>
+          {% else %}
+          <div style="padding:12px; text-align:center; font-size:11.5px; color:var(--t2);">No matching students</div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+{% else %}
+<div class="cb-card fu fu2" style="text-align:center; padding:50px 20px; color:var(--t2);">
+  No practical subjects found for {{ current_class.full_name }}.
+</div>
+{% endif %}
+{% endblock %}

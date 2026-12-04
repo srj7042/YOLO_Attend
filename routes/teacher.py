@@ -6,8 +6,10 @@ from models import (
     ApprovalRequest, Department, ClassTeacherAssignment, SubjectTeacherAssignment,
     PhotoVerificationRequest, StudentPhotoSubmissionImage, PhotoReviewHistory,
     Notification, AuditLog, TimetableEntry, StudentDetentionStatus,
-    Curriculum, CurriculumCourse
+    Curriculum, CurriculumCourse,
+    PracticalBatchConfig, PracticalBatch, PracticalBatchStudent
 )
+from utils.batch_service import is_subject_practical_eligible, transfer_student_between_batches
 from extensions import db
 from datetime import datetime, date, timedelta
 from sqlalchemy import or_, func
@@ -643,7 +645,10 @@ def mark_attendance():
     current_slots = schedules_by_date.get(att_date_str, [])
     selected_slot = request.args.get('slot') or request.args.get('time')
     selected_topic = request.args.get('topic')
+    selected_batch_id = request.args.get('batch_id', type=int)
     subject = None
+    practical_batches = []
+    selected_batch = None
     student_data = []
     is_processed = False
     is_finalized = False
@@ -654,16 +659,37 @@ def mark_attendance():
     if subject_id:
         subject = Subject.query.get(subject_id)
         if subject:
+            practical_batches = PracticalBatch.query.filter_by(
+                subject_id=subject.id, class_id=subject.class_id, is_archived=False
+            ).order_by(PracticalBatch.batch_index.asc()).all()
+            if selected_batch_id:
+                selected_batch = next((b for b in practical_batches if b.id == selected_batch_id), None)
+                if not selected_batch:
+                    flash("Invalid practical batch selected for this subject.", "error")
+                    return redirect(url_for('teacher.mark_attendance', subject_id=subject.id, date=att_date_str))
+
             # Add timetable slots for this subject
             tt_entries = TimetableEntry.query.filter_by(subject_id=subject.id, is_active=True).all()
             for tte in tt_entries:
+                if selected_batch and tte.batch_id and tte.batch_id != selected_batch.id:
+                    continue
                 if tte.slot_label not in current_slots:
                     current_slots.append(tte.slot_label)
                 if tte.time_range not in current_slots:
                     current_slots.append(tte.time_range)
 
-            students = Student.query.filter_by(class_id=subject.class_id).all()
-            records = AttendanceRecord.query.filter_by(subject_id=subject_id, date=att_date).all()
+            if selected_batch:
+                students = selected_batch.active_students
+                records = AttendanceRecord.query.filter_by(
+                    subject_id=subject_id, date=att_date, batch_id=selected_batch.id
+                ).all()
+            else:
+                students = Student.query.filter_by(class_id=subject.class_id).all()
+                records = AttendanceRecord.query.filter_by(subject_id=subject_id, date=att_date).filter(
+                    AttendanceRecord.batch_id.is_(None)
+                ).all()
+                if not records:
+                    records = AttendanceRecord.query.filter_by(subject_id=subject_id, date=att_date).all()
             record_map = {r.student_id: r for r in records}
             
             if records:
@@ -736,6 +762,7 @@ def mark_attendance():
 
     if request.method == 'POST':
         subject_id = request.form.get('subject_id', type=int)
+        batch_id = request.form.get('batch_id', type=int)
         attendance_date = request.form.get('date')
         lecture_time = request.form.get('time')
         photos = request.files.getlist('photos')
@@ -743,17 +770,26 @@ def mark_attendance():
         
         if not subject_id or not attendance_date or not photos:
             flash('Please select a subject and upload photos.', 'error')
-            return redirect(url_for('teacher.mark_attendance', subject_id=subject_id, date=attendance_date))
+            return redirect(url_for('teacher.mark_attendance', subject_id=subject_id, date=attendance_date, batch_id=batch_id))
             
         att_date_obj = datetime.strptime(attendance_date, '%Y-%m-%d').date()
         if not (min_window_date <= att_date_obj <= max_window_date):
             flash(f'⚠️ Attendance Window Closed! Teachers can only mark or edit attendance within the 3-day window ({min_window_date.strftime("%d %b")} to {max_window_date.strftime("%d %b %Y")}). Older dates are locked.', 'error')
-            return redirect(url_for('teacher.mark_attendance', subject_id=subject_id, date=attendance_date))
+            return redirect(url_for('teacher.mark_attendance', subject_id=subject_id, date=attendance_date, batch_id=batch_id))
 
         subject = Subject.query.get_or_404(subject_id)
-        students = Student.query.filter_by(class_id=subject.class_id).all()
+        batch_obj = None
+        if batch_id:
+            batch_obj = PracticalBatch.query.get(batch_id)
+            if not batch_obj or batch_obj.subject_id != subject.id or batch_obj.class_id != subject.class_id or batch_obj.is_archived:
+                flash('Invalid practical batch for this subject.', 'error')
+                return redirect(url_for('teacher.mark_attendance', subject_id=subject_id, date=attendance_date))
+            students = batch_obj.active_students
+        else:
+            students = Student.query.filter_by(class_id=subject.class_id).all()
         
-        session_folder = os.path.join(Config.UPLOAD_FOLDER, 'sessions', f'{subject_id}_{attendance_date}')
+        folder_suffix = f'{subject_id}_{attendance_date}_b{batch_id}' if batch_id else f'{subject_id}_{attendance_date}'
+        session_folder = os.path.join(Config.UPLOAD_FOLDER, 'sessions', folder_suffix)
         os.makedirs(session_folder, exist_ok=True)
         for photo in photos:
             if photo and photo.filename:
@@ -788,9 +824,15 @@ def mark_attendance():
             return redirect(url_for('teacher.mark_attendance', subject_id=subject_id, date=attendance_date))
             
         att_date_obj = datetime.strptime(attendance_date, '%Y-%m-%d').date()
+        alloc_ver = batch_obj.config.active_version if (batch_obj and batch_obj.config) else None
         for s in students:
             res = results.get(s.id, {'status': 'absent', 'confidence': 0.0})
-            existing = AttendanceRecord.query.filter_by(student_id=s.id, subject_id=subject_id, date=att_date_obj).first()
+            rec_q = AttendanceRecord.query.filter_by(student_id=s.id, subject_id=subject_id, date=att_date_obj)
+            if batch_obj:
+                rec_q = rec_q.filter_by(batch_id=batch_obj.id)
+            else:
+                rec_q = rec_q.filter(AttendanceRecord.batch_id.is_(None))
+            existing = rec_q.first()
             
             if existing:
                 # Do not overwrite manual approval / OD attendance if marked present with a remark
@@ -810,11 +852,13 @@ def mark_attendance():
                     status=res['status'],
                     marked_by=current_user.id,
                     method='yolo' if not is_retry else 'yolo (deep)',
-                    ai_confidence=res.get('confidence', 0.0)
+                    ai_confidence=res.get('confidence', 0.0),
+                    batch_id=batch_obj.id if batch_obj else None,
+                    allocation_version=alloc_ver
                 ))
         db.session.commit()
         flash('Classroom images processed and attendance marked!' if not is_retry else 'Deep Scan completed with higher precision!', 'success')
-        return redirect(url_for('teacher.mark_attendance', subject_id=subject_id, date=attendance_date))
+        return redirect(url_for('teacher.mark_attendance', subject_id=subject_id, date=attendance_date, batch_id=batch_id))
 
     departments = Department.query.order_by(func.lower(Department.name).asc()).all()
     return render_template('teacher/mark_attendance.html', 
@@ -825,6 +869,8 @@ def mark_attendance():
                            selected_topic=selected_topic,
                            departments=departments,
                            subject=subject, 
+                           practical_batches=practical_batches,
+                           selected_batch=selected_batch,
                            student_data=student_data, 
                            att_date=att_date_str,
                            is_processed=is_processed,
@@ -837,7 +883,7 @@ def mark_attendance():
                            attendance_summary=attendance_summary)
 
 
-def run_attendance_background_job(job_id, app, teacher_id, subject_id, att_date_obj, lecture_time, all_session_photos, is_retry):
+def run_attendance_background_job(job_id, app, teacher_id, subject_id, att_date_obj, lecture_time, all_session_photos, is_retry, batch_id=None):
     with app.app_context():
         try:
             subject = Subject.query.get(subject_id)
@@ -845,9 +891,17 @@ def run_attendance_background_job(job_id, app, teacher_id, subject_id, att_date_
                 attendance_jobs.fail_job(job_id, f"Subject with ID {subject_id} not found.")
                 return
 
-            students = Student.query.filter_by(class_id=subject.class_id).all()
+            batch_obj = None
+            if batch_id:
+                batch_obj = PracticalBatch.query.get(batch_id)
+                if not batch_obj or batch_obj.subject_id != subject.id or batch_obj.class_id != subject.class_id or batch_obj.is_archived:
+                    attendance_jobs.fail_job(job_id, "Invalid practical batch for this subject.")
+                    return
+                students = batch_obj.active_students
+            else:
+                students = Student.query.filter_by(class_id=subject.class_id).all()
             if not students:
-                attendance_jobs.fail_job(job_id, "No students enrolled in this class.")
+                attendance_jobs.fail_job(job_id, "No students enrolled in this class or batch.")
                 return
 
             def progress_cb(pct, msg):
@@ -879,12 +933,18 @@ def run_attendance_background_job(job_id, app, teacher_id, subject_id, att_date_
 
             progress_cb(90, "Recording results into database...")
             present_count = 0
+            alloc_ver = batch_obj.config.active_version if (batch_obj and batch_obj.config) else None
             for s in students:
                 res = results.get(s.id, {'status': 'absent', 'confidence': 0.0})
                 if res['status'] == 'present':
                     present_count += 1
 
-                existing = AttendanceRecord.query.filter_by(student_id=s.id, subject_id=subject_id, date=att_date_obj).first()
+                rec_q = AttendanceRecord.query.filter_by(student_id=s.id, subject_id=subject_id, date=att_date_obj)
+                if batch_obj:
+                    rec_q = rec_q.filter_by(batch_id=batch_obj.id)
+                else:
+                    rec_q = rec_q.filter(AttendanceRecord.batch_id.is_(None))
+                existing = rec_q.first()
                 if existing:
                     # Do not overwrite manual approval / OD attendance if marked present with a remark
                     if existing.is_manual_override and existing.remark and existing.status == 'present':
@@ -903,16 +963,21 @@ def run_attendance_background_job(job_id, app, teacher_id, subject_id, att_date_
                         status=res['status'],
                         marked_by=teacher_id,
                         method='yolo' if not is_retry else 'yolo (deep)',
-                        ai_confidence=res.get('confidence', 0.0)
+                        ai_confidence=res.get('confidence', 0.0),
+                        batch_id=batch_obj.id if batch_obj else None,
+                        allocation_version=alloc_ver
                     ))
 
             db.session.commit()
+            redir = f"/teacher/mark-attendance?subject_id={subject_id}&date={att_date_obj.strftime('%Y-%m-%d')}"
+            if batch_obj:
+                redir += f"&batch_id={batch_obj.id}"
             attendance_jobs.complete_job(job_id, {
                 'total_students': len(students),
                 'present_count': present_count,
                 'absent_count': len(students) - present_count,
                 'ai_summary': ai_summary,
-                'redirect_url': f"/teacher/mark-attendance?subject_id={subject_id}&date={att_date_obj.strftime('%Y-%m-%d')}"
+                'redirect_url': redir
             })
         except Exception as e:
             import traceback
@@ -937,6 +1002,7 @@ def get_session_annotated_photo(subject_id, date_str, filename):
 def mark_attendance_async():
     from flask import current_app
     subject_id = request.form.get('subject_id', type=int)
+    batch_id = request.form.get('batch_id', type=int)
     attendance_date = request.form.get('date')
     lecture_time = request.form.get('time')
     photos = request.files.getlist('photos')
@@ -950,7 +1016,8 @@ def mark_attendance_async():
     except ValueError:
         return jsonify({'success': False, 'error': 'Invalid date format.'}), 400
 
-    session_folder = os.path.join(Config.UPLOAD_FOLDER, 'sessions', f'{subject_id}_{attendance_date}')
+    folder_suffix = f'{subject_id}_{attendance_date}_b{batch_id}' if batch_id else f'{subject_id}_{attendance_date}'
+    session_folder = os.path.join(Config.UPLOAD_FOLDER, 'sessions', folder_suffix)
     os.makedirs(session_folder, exist_ok=True)
 
     if photos and len(photos) > 0 and photos[0].filename:
@@ -973,7 +1040,7 @@ def mark_attendance_async():
 
     attendance_jobs.submit_task(
         run_attendance_background_job,
-        job_id, app, teacher_id, subject_id, att_date_obj, lecture_time, all_session_photos, is_retry
+        job_id, app, teacher_id, subject_id, att_date_obj, lecture_time, all_session_photos, is_retry, batch_id
     )
 
     return jsonify({'success': True, 'job_id': job_id})
@@ -2236,6 +2303,94 @@ def class_curriculum(class_id=None):
         course_rows=course_rows,
         selected_semester=selected_semester
     )
+
+
+@teacher_bp.route('/class-batches')
+@teacher_bp.route('/class-batches/<int:class_id>')
+@login_required
+@teacher_required
+def class_batches(class_id=None):
+    """
+    Class Teacher Practical Batches Console:
+    Read-only by default; student reassignment allowed only when HOD explicitly
+    enables allow_class_teacher_reassign on PracticalBatchConfig.
+    """
+    active_ctas = ClassTeacherAssignment.query.filter_by(teacher_id=current_user.id, is_active=True).all()
+    assigned_classes = [a.class_ref for a in active_ctas if a.class_ref and a.class_ref.is_active]
+    if current_user.role == 'admin':
+        assigned_classes = Class.query.filter_by(is_active=True).order_by(Class.year.asc(), Class.section.asc()).all()
+
+    if not assigned_classes:
+        return render_template('teacher/class_batches.html', assigned_classes=[], current_class=None, practical_items=[])
+
+    current_class = None
+    if class_id:
+        current_class = next((c for c in assigned_classes if c.id == class_id), None)
+        if not current_class and current_user.role != 'admin':
+            abort(403)
+    if not current_class:
+        current_class = assigned_classes[0]
+
+    q_search = request.args.get('q', '').strip().lower()
+    class_subjects = Subject.query.filter_by(class_id=current_class.id).order_by(func.lower(Subject.name).asc()).all()
+    practical_subjects = [s for s in class_subjects if is_subject_practical_eligible(s)]
+
+    practical_items = []
+    for subj in practical_subjects:
+        config = PracticalBatchConfig.query.filter_by(subject_id=subj.id, class_id=current_class.id, is_archived=False).first()
+        batches_data = []
+        if config:
+            for b in config.active_batches:
+                students = b.active_students
+                if q_search:
+                    students = [
+                        st for st in students
+                        if q_search in (st.name or '').lower()
+                        or q_search in (st.roll_number or '').lower()
+                        or q_search in (st.student_id or '').lower()
+                    ]
+                slots = TimetableEntry.query.filter_by(batch_id=b.id, is_active=True).all()
+                batches_data.append({
+                    'batch': b,
+                    'students': students,
+                    'total_in_batch': len(b.active_students),
+                    'slots': slots
+                })
+        practical_items.append({
+            'subject': subj,
+            'config': config,
+            'batches': batches_data
+        })
+
+    return render_template(
+        'teacher/class_batches.html',
+        assigned_classes=assigned_classes,
+        current_class=current_class,
+        practical_items=practical_items,
+        search_query=request.args.get('q', '').strip()
+    )
+
+
+@teacher_bp.route('/class-batches/transfer', methods=['POST'])
+@login_required
+@teacher_required
+def class_teacher_transfer_batch():
+    config_id = request.form.get('config_id', type=int)
+    student_id = request.form.get('student_id', type=int)
+    target_batch_id = request.form.get('target_batch_id', type=int)
+    config = PracticalBatchConfig.query.get_or_404(config_id)
+
+    is_assigned_ct = ClassTeacherAssignment.query.filter_by(
+        class_id=config.class_id, teacher_id=current_user.id, is_active=True
+    ).first() is not None
+    if current_user.role != 'admin':
+        if not is_assigned_ct or not config.allow_class_teacher_reassign:
+            abort(403)
+
+    success, msg = transfer_student_between_batches(config, student_id, target_batch_id, actor_id=current_user.id)
+    flash(msg, 'success' if success else 'error')
+    return redirect(url_for('teacher.class_batches', class_id=config.class_id))
+
 
 
 
