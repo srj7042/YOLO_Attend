@@ -76,7 +76,7 @@ def get_teacher_subjects():
         for s in all_subjs:
             subj_dict[s.id] = s
             
-    return list(subj_dict.values())
+    return sorted(subj_dict.values(), key=lambda s: (s.name or '').lower())
 
 @teacher_bp.route('/dashboard')
 @login_required
@@ -93,7 +93,7 @@ def dashboard():
     sta_subject_ids = [a.subject_id for a in SubjectTeacherAssignment.query.filter_by(teacher_id=current_user.id, is_active=True).all()]
     
     all_subject_ids = list(set(subject_ids + assigned_subject_ids + sta_subject_ids))
-    subjects = Subject.query.filter(Subject.id.in_(all_subject_ids or [0])).all()
+    subjects = Subject.query.filter(Subject.id.in_(all_subject_ids or [0])).order_by(func.lower(Subject.name).asc()).all()
     
     from datetime import timedelta
     today = date.today()
@@ -235,7 +235,7 @@ def classes(subject_id=None):
     assigned_subject_ids = [s.id for s in current_user.subjects]
     sta_subject_ids = [a.subject_id for a in SubjectTeacherAssignment.query.filter_by(teacher_id=current_user.id, is_active=True).all()]
     all_subject_ids = list(set(subject_ids + assigned_subject_ids + sta_subject_ids))
-    subjects = Subject.query.filter(Subject.id.in_(all_subject_ids or [0])).all()
+    subjects = Subject.query.filter(Subject.id.in_(all_subject_ids or [0])).order_by(func.lower(Subject.name).asc()).all()
 
     if not subject_id and subjects:
         return redirect(url_for('teacher.classes', subject_id=subjects[0].id))
@@ -326,8 +326,8 @@ def lectures():
             
             return redirect(url_for('teacher.dashboard'))
             
-    all_subjects = Subject.query.order_by(Subject.name.asc()).all()
-    departments = Department.query.all()
+    all_subjects = Subject.query.order_by(func.lower(Subject.name).asc()).all()
+    departments = Department.query.order_by(func.lower(Department.name).asc()).all()
     is_approved = current_user.is_active_account
     return render_template('teacher/lectures.html', all_subjects=all_subjects, departments=departments, is_approved=is_approved)
 
@@ -815,7 +815,7 @@ def mark_attendance():
         flash('Classroom images processed and attendance marked!' if not is_retry else 'Deep Scan completed with higher precision!', 'success')
         return redirect(url_for('teacher.mark_attendance', subject_id=subject_id, date=attendance_date))
 
-    departments = Department.query.all()
+    departments = Department.query.order_by(func.lower(Department.name).asc()).all()
     return render_template('teacher/mark_attendance.html', 
                            approved_subjects=approved_subjects, 
                            approved_dates=approved_dates,

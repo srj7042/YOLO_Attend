@@ -24,7 +24,7 @@ def dashboard():
     overall_attendance_pct = round((today_present / today_records * 100) if today_records else 0, 1)
 
     # Department breakdown statistics
-    departments = Department.query.all()
+    departments = Department.query.order_by(Department.name.asc()).all()
     dept_stats = []
     for dept in departments:
         cls_ids = [c.id for c in dept.classes]

@@ -71,7 +71,7 @@ def dashboard():
     ).order_by(User.name.asc()).all()
 
     # Subjects
-    subjects = Subject.query.filter(Subject.class_id.in_(class_ids or [0])).all()
+    subjects = Subject.query.filter(Subject.class_id.in_(class_ids or [0])).order_by(func.lower(Subject.name).asc()).all()
     subj_ids = [s.id for s in subjects]
 
     # Attendance statistics
@@ -166,7 +166,7 @@ def classes():
     # Distinct years and divisions for dropdowns
     all_dept_classes = Class.query.filter_by(department_id=dept.id).all()
     available_years = sorted(list({c.year for c in all_dept_classes if c.year is not None}))
-    available_sections = sorted(list({c.section for c in all_dept_classes if c.section}))
+    available_sections = sorted(list({c.section for c in all_dept_classes if c.section}), key=str.lower)
 
     # Available eligible teachers for modal assignment
     eligible_teachers = User.query.filter(
@@ -607,7 +607,7 @@ def assignments():
     classes_query = Class.query.filter_by(department_id=dept.id, is_active=True)
     if selected_year:
         classes_query = classes_query.filter_by(year=selected_year)
-    classes = classes_query.order_by(Class.year.asc(), Class.section.asc()).all()
+    classes = classes_query.order_by(func.lower(Class.name).asc(), Class.year.asc(), func.lower(Class.section).asc()).all()
     class_ids = [c.id for c in classes]
 
     # Eligible active teachers
@@ -627,7 +627,7 @@ def assignments():
     ).all()
 
     # Active subject teacher assignments
-    subjects = Subject.query.filter(Subject.class_id.in_(class_ids or [0])).all()
+    subjects = Subject.query.filter(Subject.class_id.in_(class_ids or [0])).order_by(func.lower(Subject.name).asc()).all()
     subj_ids = [s.id for s in subjects]
     subject_assignments = SubjectTeacherAssignment.query.filter(
         SubjectTeacherAssignment.subject_id.in_(subj_ids or [0]),
@@ -760,7 +760,7 @@ def subjects():
         return redirect(url_for('hod.dashboard'))
 
     selected_class_id = request.args.get('class_id', type=int)
-    classes = Class.query.filter_by(department_id=dept.id, is_active=True).order_by(Class.year.asc(), Class.section.asc()).all()
+    classes = Class.query.filter_by(department_id=dept.id, is_active=True).order_by(func.lower(Class.name).asc(), Class.year.asc(), func.lower(Class.section).asc()).all()
     class_ids = [c.id for c in classes]
 
     q = Subject.query.filter(Subject.class_id.in_(class_ids or [0]))
@@ -880,7 +880,7 @@ def students():
         per_page=20
     )
 
-    departments = Department.query.order_by(Department.name.asc()).all()
+    departments = Department.query.order_by(func.lower(Department.name).asc()).all()
 
     # Compute per-branch student counts across all departments
     branch_counts = {}
@@ -909,7 +909,7 @@ def students():
         ).first()
         if sel_dept:
             classes_q = classes_q.filter_by(department_id=sel_dept.id)
-    classes = classes_q.order_by(Class.name.asc(), Class.year.asc(), Class.section.asc()).all()
+    classes = classes_q.order_by(func.lower(Class.name).asc(), Class.year.asc(), func.lower(Class.section).asc()).all()
     available_years = sorted(list({c.year for c in Class.query.all() if c.year is not None}))
 
     return render_template(
@@ -1229,7 +1229,7 @@ def training_status():
     status_filter = request.args.get('status', '').strip()
     page = request.args.get('page', 1, type=int)
 
-    classes = Class.query.filter_by(department_id=dept.id).order_by(Class.year.asc(), Class.section.asc()).all()
+    classes = Class.query.filter_by(department_id=dept.id).order_by(func.lower(Class.name).asc(), Class.year.asc(), func.lower(Class.section).asc()).all()
     class_ids = [c.id for c in classes]
 
     q = Student.query.filter(Student.class_id.in_(class_ids or [0]))
@@ -1450,7 +1450,7 @@ def detention_list():
         return redirect(url_for('hod.dashboard'))
 
     # Retrieve all classes in department
-    classes = Class.query.filter_by(department_id=dept.id).order_by(Class.year.asc(), Class.section.asc()).all()
+    classes = Class.query.filter_by(department_id=dept.id).order_by(func.lower(Class.name).asc(), Class.year.asc(), func.lower(Class.section).asc()).all()
     class_ids = [c.id for c in classes]
 
     # Retrieve all students in department or in department classes

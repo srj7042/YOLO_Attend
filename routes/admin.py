@@ -76,7 +76,7 @@ def dashboard():
     face_enrolled_count = Student.query.filter(Student.photo_count > 0).count()
     
     # Dynamic departments for breakdown and filtering
-    departments = Department.query.order_by(Department.name.asc()).all()
+    departments = Department.query.order_by(func.lower(Department.name).asc()).all()
     branch_counts = {}
     for d in departments:
         count = Student.query.filter(
@@ -228,8 +228,8 @@ def classes():
             flash('Teacher assigned successfully', 'success')
         return redirect(url_for('admin.classes'))
 
-    departments = Department.query.all()
-    teachers = User.query.filter_by(role='teacher').all()
+    departments = Department.query.order_by(func.lower(Department.name).asc()).all()
+    teachers = User.query.filter_by(role='teacher').order_by(func.lower(User.name).asc()).all()
     return redirect(url_for('admin.staff_log'))
 
 @admin_bp.route('/delete_department/<int:id>', methods=['POST'])
@@ -514,8 +514,8 @@ def add_subject():
 def student_registration():
     active_tab = request.args.get('tab', 'pending')
     dept_id = request.args.get('dept_id', type=int)
-    classes = Class.query.all()
-    departments = Department.query.order_by(Department.name.asc()).all()
+    classes = Class.query.order_by(func.lower(Class.name).asc(), Class.year.asc(), func.lower(Class.section).asc()).all()
+    departments = Department.query.order_by(func.lower(Department.name).asc()).all()
     pending_students = PendingStudent.query.filter_by(status='pending').order_by(PendingStudent.created_at.desc()).all()
 
     verified_q = Student.query
@@ -958,14 +958,14 @@ def analytics():
         except ValueError:
             pass
 
-    departments = Department.query.order_by(Department.name.asc()).all()
+    departments = Department.query.order_by(func.lower(Department.name).asc()).all()
     
     # Class query filtered by department if selected
     classes_query = Class.query
     if department_id:
         classes_query = classes_query.filter_by(department_id=department_id)
-    all_classes = Class.query.order_by(Class.name.asc(), Class.section.asc()).all()
-    filtered_classes = classes_query.order_by(Class.name.asc(), Class.section.asc()).all()
+    all_classes = Class.query.order_by(func.lower(Class.name).asc(), Class.year.asc(), func.lower(Class.section).asc()).all()
+    filtered_classes = classes_query.order_by(func.lower(Class.name).asc(), Class.year.asc(), func.lower(Class.section).asc()).all()
     
     if class_id:
         target_classes = [c for c in filtered_classes if c.id == class_id]
@@ -1165,8 +1165,8 @@ def staff_log():
             flash(f'Error creating account: {str(e)}', 'error')
             return redirect(url_for('admin.staff_log'))
 
-    teachers = User.query.filter(db.func.lower(User.role).in_(['teacher', 'hod'])).order_by(User.name.asc()).all()
-    departments = Department.query.order_by(Department.name).all()
+    teachers = User.query.filter(db.func.lower(User.role).in_(['teacher', 'hod'])).order_by(func.lower(User.name).asc()).all()
+    departments = Department.query.order_by(func.lower(Department.name).asc()).all()
     
     dept_stats = []
     for d in departments:
@@ -1204,7 +1204,7 @@ def staff_log():
     for yr in [1, 2, 3, 4]:
         dept_by_year[yr] = {'label': year_labels[yr], 'depts': [d for d in dept_stats if d['year'] == yr]}
 
-    all_classes = Class.query.order_by(Class.name, Class.section).all()
+    all_classes = Class.query.order_by(func.lower(Class.name).asc(), Class.year.asc(), func.lower(Class.section).asc()).all()
     return render_template('admin/staff_log.html', teachers=teachers, departments=departments, dept_stats=dept_stats, dept_by_year=dept_by_year, all_classes=all_classes)
 
 @admin_bp.route('/get_divisions/<int:dept_id>')
@@ -1317,9 +1317,9 @@ def audit_logs():
 @admin_required
 def student_training():
     """Main Student Training page displaying student cards, stats, and dynamic filters."""
-    students = Student.query.order_by(Student.name.asc()).all()
-    departments = Department.query.order_by(Department.name.asc()).all()
-    classes = Class.query.order_by(Class.name.asc()).all()
+    students = Student.query.order_by(func.lower(Student.name).asc()).all()
+    departments = Department.query.order_by(func.lower(Department.name).asc()).all()
+    classes = Class.query.order_by(func.lower(Class.name).asc(), Class.year.asc(), func.lower(Class.section).asc()).all()
 
     # Dynamic metrics from DB
     total_students = len(students)
@@ -1328,8 +1328,8 @@ def student_training():
     total_photos = sum(s.image_count for s in students)
 
     # Collect dynamic unique department names and class names from students & records
-    dept_names = sorted(list(set(d.name for d in departments if d.name) | set(s.department_name for s in students if s.department_name)))
-    class_names = sorted(list(set(c.full_name for c in classes if c.full_name) | set(s.class_name for s in students if s.class_name)))
+    dept_names = sorted(list(set(d.name for d in departments if d.name) | set(s.department_name for s in students if s.department_name)), key=str.lower)
+    class_names = sorted(list(set(c.full_name for c in classes if c.full_name) | set(s.class_name for s in students if s.class_name)), key=str.lower)
 
     return render_template('admin/student_training.html',
         students=students,
