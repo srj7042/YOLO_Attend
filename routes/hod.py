@@ -790,6 +790,10 @@ def subjects():
 
     selected_year = request.args.get('year', type=int)
     selected_class_id = request.args.get('class_id', type=int)
+    selected_type = request.args.get('subject_type', '').strip()
+    selected_teacher_id = request.args.get('teacher_id', '').strip()
+    search_q = request.args.get('q', '').strip()
+
     classes = Class.query.filter_by(department_id=dept.id, is_active=True).order_by(Class.year.asc(), func.lower(Class.name).asc(), func.lower(Class.section).asc()).all()
     class_ids = [c.id for c in classes]
     available_years = sorted(list({c.year for c in classes if c.year is not None}))
@@ -804,7 +808,43 @@ def subjects():
         year_class_ids = [c.id for c in visible_classes]
         q = q.filter(Subject.class_id.in_(year_class_ids or [0]))
 
+    if selected_type:
+        q = q.filter(func.lower(Subject.subject_type) == selected_type.lower())
+
+    if selected_teacher_id == 'unassigned':
+        q = q.filter(
+            Subject.teacher_id.is_(None),
+            ~Subject.teacher_assignments.any(SubjectTeacherAssignment.is_active == True)
+        )
+    elif selected_teacher_id.isdigit():
+        tid = int(selected_teacher_id)
+        q = q.filter(
+            or_(
+                Subject.teacher_id == tid,
+                Subject.teacher_assignments.any(
+                    (SubjectTeacherAssignment.teacher_id == tid) & (SubjectTeacherAssignment.is_active == True)
+                )
+            )
+        )
+
+    if search_q:
+        like_pat = f"%{search_q}%"
+        q = q.filter(
+            or_(
+                Subject.name.ilike(like_pat),
+                Subject.code.ilike(like_pat)
+            )
+        )
+
     subjects_list = q.order_by(func.lower(Subject.name).asc()).all()
+
+    active_filter_count = sum([
+        bool(selected_year),
+        bool(selected_class_id),
+        bool(selected_type),
+        bool(selected_teacher_id),
+        bool(search_q),
+    ])
 
     # Counts per year for year blocks
     all_dept_subjects = Subject.query.filter(Subject.class_id.in_(class_ids or [0])).all()
@@ -839,6 +879,10 @@ def subjects():
         class_subject_counts=class_subject_counts,
         selected_year=selected_year,
         selected_class_id=selected_class_id,
+        selected_type=selected_type,
+        selected_teacher_id=selected_teacher_id,
+        search_q=search_q,
+        active_filter_count=active_filter_count,
         eligible_teachers=eligible_teachers
     )
 

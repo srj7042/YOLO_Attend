@@ -253,6 +253,52 @@
 .type-badge-theory    { background: rgba(37,99,235,0.12); color: #2563EB; }
 .type-badge-practical { background: rgba(45,168,79,0.12); color: #1E873B; }
 .type-badge-elective  { background: rgba(156,39,176,0.12); color: #8E24AA; }
+.filter-panel {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 18px 20px;
+  margin-bottom: 18px;
+  box-shadow: var(--shadow-sm);
+}
+.filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+.filter-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--t2);
+  text-transform: uppercase;
+  margin-bottom: 5px;
+  letter-spacing: 0.4px;
+}
+.filter-control {
+  width: 100%;
+  padding: 8px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg-page);
+  color: var(--t0);
+  font-size: 13px;
+}
+.filter-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  margin-left: 4px;
+}
 </style>
 
 <!-- Header -->
@@ -266,11 +312,71 @@
       Department of {{ dept.name }} &bull; <strong>{{ subjects|length }}</strong> total academic subject course{% if subjects|length != 1 %}s{% endif %}
     </p>
   </div>
-  <div style="display: flex; gap: 10px;">
+  <div style="display: flex; gap: 10px; align-items: center;">
+    <button type="button" class="btn bg" id="toggleSubjectFilterBtn" onclick="toggleSubjectFilters()">
+      <i class="fas fa-filter"></i> Filter{% if active_filter_count %}<span class="filter-badge">{{ active_filter_count }}</span>{% endif %}
+    </button>
     <button class="btn bp" onclick="openCreateSubjectModal()">
       <i class="fas fa-plus-circle"></i> Add New Subject
     </button>
   </div>
+</div>
+
+<!-- Filter Panel -->
+<div id="subjectFilterPanel" class="filter-panel fu fu1" style="display: {{ 'block' if active_filter_count else 'none' }};">
+  <form method="GET" action="{{ url_for('hod.subjects') }}" class="filter-grid">
+    <div>
+      <label class="filter-label" for="filterSearchQ">Search Subject / Code</label>
+      <input id="filterSearchQ" type="text" name="q" value="{{ search_q or '' }}" class="filter-control" placeholder="e.g. DBMS or CS301">
+    </div>
+    <div>
+      <label class="filter-label" for="filterYear">Academic Year</label>
+      <select id="filterYear" name="year" class="filter-control">
+        <option value="">All Years</option>
+        {% for yr in available_years %}
+        <option value="{{ yr }}" {% if selected_year == yr %}selected{% endif %}>
+          Year {{ yr }} {% if yr == 1 %}(FY){% elif yr == 2 %}(SY){% elif yr == 3 %}(TY){% elif yr == 4 %}(Final){% endif %}
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="filter-label" for="filterClass">Class / Division</label>
+      <select id="filterClass" name="class_id" class="filter-control">
+        <option value="">All Classes</option>
+        {% for c in classes %}
+        <option value="{{ c.id }}" {% if selected_class_id == c.id %}selected{% endif %}>{{ c.full_name }} (Yr {{ c.year }})</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="filter-label" for="filterType">Subject Type</label>
+      <select id="filterType" name="subject_type" class="filter-control">
+        <option value="">All Types</option>
+        {% for st in ['Theory', 'Practical', 'Theory + Practical', 'Elective'] %}
+        <option value="{{ st }}" {% if selected_type|lower == st|lower %}selected{% endif %}>{{ st }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="filter-label" for="filterTeacher">Assigned Faculty</label>
+      <select id="filterTeacher" name="teacher_id" class="filter-control">
+        <option value="">All Faculty</option>
+        <option value="unassigned" {% if selected_teacher_id == 'unassigned' %}selected{% endif %}>Unassigned Only</option>
+        {% for t in eligible_teachers %}
+        <option value="{{ t.id }}" {% if selected_teacher_id == (t.id|string) %}selected{% endif %}>{{ t.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div style="display: flex; gap: 8px; align-items: center;">
+      <button type="submit" class="btn bp" style="flex: 1;">
+        <i class="fas fa-check"></i> Apply
+      </button>
+      <a href="{{ url_for('hod.subjects') }}" class="btn bg">
+        <i class="fas fa-rotate-left"></i> Reset
+      </a>
+    </div>
+  </form>
 </div>
 
 <!-- Academic Year Blocks -->
@@ -698,6 +804,12 @@ function openQuickAssignModal(subjectId, subjectName, className, teacherId) {
 }
 function closeQuickAssignModal() {
   document.getElementById('quickAssignModal').classList.remove('active');
+}
+
+function toggleSubjectFilters() {
+  const panel = document.getElementById('subjectFilterPanel');
+  if (!panel) return;
+  panel.style.display = (panel.style.display === 'none' || panel.style.display === '') ? 'block' : 'none';
 }
 
 document.querySelectorAll('.modal-overlay').forEach(overlay => {
